@@ -1,0 +1,113 @@
+# Zero-Cost Intelligent Job Search Automation System
+
+A lightweight, reliable, and completely zero-cost Python and FastAPI job search automation system that browses the internet, discovers vacancies directly from employer career pages, verifies application links, and returns relevant jobs based on dynamically entered job titles.
+
+## 1. Strict Zero-Cost Architecture
+
+- **No Paid APIs**: Operates without Google Search API, scraping APIs, paid proxy services, or paid LLM tokens.
+- **Search Interfaces**: Free, multi-engine discovery via DuckDuckGo HTML, Bing Search, and Playwright Chromium headless fallback.
+- **Career Page Priority**: Discovers jobs directly from employer domains and official ATS portals:
+  - Greenhouse (`boards.greenhouse.io`)
+  - Lever (`jobs.lever.co`)
+  - Ashby (`jobs.ashbyhq.com`)
+  - Workday (`myworkdayjobs.com`)
+  - SmartRecruiters, SAP SuccessFactors, and direct company careers.
+- **Storage & Scheduling**: Built on SQLite with SQLAlchemy and APScheduler for automated local runs. No Redis, PostgreSQL, or Docker dependencies.
+
+---
+
+## 2. Four Independent Search Options
+
+1. **OPTION 1: PAKISTAN — ALL CITIES**
+   - Discovers vacancies nationwide across all provinces: Punjab, Sindh, Khyber Pakhtunkhwa, Balochistan, Gilgit-Baltistan, and Azad Jammu and Kashmir.
+   - Covers onsite, hybrid, and remote jobs located in Pakistan.
+
+2. **OPTION 2: REMOTE — PAKISTAN-ELIGIBLE ONLY**
+   - Finds international and domestic remote vacancies explicitly open to candidates residing in Pakistan (Worldwide, EMEA, Asia).
+   - Strictly excludes US-only, UK-only, EU-only, and authorization-restricted postings.
+
+3. **OPTION 3: OVERSEAS — RELOCATION OPPORTUNITIES**
+   - Discovers jobs outside Pakistan (Priority GCC: UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain).
+   - Tracks visa sponsorship separately: `Confirmed`, `Mentioned but unclear`, `Not mentioned`, `Not offered`.
+
+4. **OPTION 4: PAKISTAN — STRICTLY ONSITE**
+   - Focuses strictly on physical workplace attendance positions in Pakistan (banks, hospitals, universities, IT departments, software companies).
+   - Excludes hybrid and fully remote jobs.
+
+---
+
+## 3. Dynamic Job Title Input
+
+Never hardcoded to predefined professions. Users can specify any title or combination of titles:
+- Single: `Data Analyst`
+- Multiple: `Python Developer, AI Engineer, Data Analyst`
+- Specialized: `IT Support Engineer, Computer Operator, Lab Instructor`
+
+---
+
+## 4. Vacancy Status Verification Labels
+
+Every vacancy is verified against actual page content:
+- `VERIFIED OPEN`: Active direct application form or active submission inputs confirmed.
+- `APPLICATION PAGE AVAILABLE`: Direct application link or external ATS form located.
+- `STATUS UNCERTAIN`: Page loaded successfully but direct form was not unambiguously detected.
+- `CLOSED` / `EXPIRED`: Page contains closure notices or HTTP 404/410.
+- `UNVERIFIED`: Newly discovered link pending automated re-verification.
+
+---
+
+## 5. Quick Start Guide
+
+### Installation
+
+```bash
+git clone https://github.com/your-username/job-search-automation.git
+cd job-search-automation
+
+# Install Python requirements
+pip install -r requirements.txt
+
+# Install Playwright Chromium
+playwright install chromium
+```
+
+### Running the Interactive CLI
+
+```bash
+python run.py
+```
+1. Enter dynamic job titles separated by commas.
+2. Select one of the 4 search options.
+3. Review discovered vacancies in the formatted table.
+
+### Running the FastAPI Server & Web Dashboard
+
+```bash
+python run.py --server
+```
+- Open [http://127.0.0.1:8000](http://127.0.0.1:8000) for the responsive web dashboard.
+- Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) for the interactive Swagger OpenAPI docs.
+
+---
+
+## 6. API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/search/options` | Returns the 4 search modes |
+| `POST` | `/api/search` | Initiates search task for dynamic titles |
+| `GET` | `/api/search/{search_id}` | Checks search progress & discovered count |
+| `GET` | `/api/jobs` | Retrieves discovered jobs with sorting/filtering |
+| `GET` | `/api/jobs/{job_id}` | Retrieves detailed vacancy record |
+| `POST` | `/api/jobs/{job_id}/verify` | Re-verifies live vacancy & apply link |
+| `GET` | `/api/statistics` | Discovered jobs and status metrics |
+| `GET` | `/api/health` | Health check endpoint |
+
+---
+
+## 7. Running the Test Suite
+
+```bash
+python -m pytest tests/ -v
+```
+All unit tests and integration tests run offline using mock DOM fixtures and local SQLite databases.
