@@ -1,0 +1,105 @@
+"""Application configuration using pydantic-settings or os.environ."""
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Database
+DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/jobs.db")
+
+# Browser / Scraping settings
+BROWSER_HEADLESS = os.getenv("BROWSER_HEADLESS", "true").lower() in ("true", "1", "yes")
+BROWSER_TIMEOUT_MS = int(os.getenv("BROWSER_TIMEOUT_MS", "30000"))
+REQUEST_DELAY_MIN = float(os.getenv("REQUEST_DELAY_MIN", "1.0"))
+REQUEST_DELAY_MAX = float(os.getenv("REQUEST_DELAY_MAX", "2.5"))
+
+# API Host & Port
+APP_HOST = os.getenv("APP_HOST", "127.0.0.1")
+APP_PORT = int(os.getenv("APP_PORT", "8000"))
+
+# Scheduler
+SCHEDULE_TIMEZONE = os.getenv("SCHEDULE_TIMEZONE", "Asia/Karachi")
+SCHEDULE_HOUR = int(os.getenv("SCHEDULE_HOUR", "20"))
+SCHEDULE_MINUTE = int(os.getenv("SCHEDULE_MINUTE", "0"))
+
+# Search Mode definitions
+MODE_PAKISTAN_ALL = "pakistan_all"
+MODE_REMOTE_PAKISTAN = "remote_pakistan"
+MODE_OVERSEAS = "overseas"
+MODE_PAKISTAN_ONSITE = "pakistan_onsite"
+
+VALID_SEARCH_MODES = [
+    MODE_PAKISTAN_ALL,
+    MODE_REMOTE_PAKISTAN,
+    MODE_OVERSEAS,
+    MODE_PAKISTAN_ONSITE,
+]
+
+SEARCH_MODE_DETAILS = {
+    MODE_PAKISTAN_ALL: {
+        "title": "Pakistan — All Cities",
+        "description": "Find nationwide vacancies across Pakistan (Punjab, Sindh, KPK, Balochistan, GB, AJK) including onsite, hybrid, and remote jobs.",
+        "country": "Pakistan",
+    },
+    MODE_REMOTE_PAKISTAN: {
+        "title": "Remote — Pakistan-Eligible Only",
+        "description": "Find worldwide, EMEA, and Asia remote jobs accepting applicants residing in Pakistan. Excludes US/UK/EU only roles.",
+        "country": "Remote (Pakistan Eligible)",
+    },
+    MODE_OVERSEAS: {
+        "title": "Overseas — Relocation Opportunities",
+        "description": "Find international vacancies outside Pakistan (UAE, Saudi Arabia, Qatar, Kuwait, Oman, Bahrain, etc.) with visa sponsorship or relocation tracking.",
+        "country": "Overseas",
+    },
+    MODE_PAKISTAN_ONSITE: {
+        "title": "Pakistan — Strictly Onsite",
+        "description": "Find strictly onsite physical attendance positions across Pakistan. Excludes fully remote and hybrid roles.",
+        "country": "Pakistan (Onsite)",
+    },
+}
+
+# Pakistan Cities list
+PAKISTAN_CITIES = {
+    "Punjab": [
+        "Lahore", "Rawalpindi", "Islamabad", "Faisalabad", "Multan", "Gujranwala",
+        "Sialkot", "Gujrat", "Sargodha", "Bahawalpur", "Rahim Yar Khan",
+        "Sheikhupura", "Jhelum", "Chakwal", "Attock", "Sahiwal", "Kasur"
+    ],
+    "Sindh": [
+        "Karachi", "Hyderabad", "Sukkur", "Larkana", "Nawabshah", "Mirpur Khas"
+    ],
+    "Khyber Pakhtunkhwa": [
+        "Peshawar", "Mardan", "Abbottabad", "Mansehra", "Swat", "Mingora",
+        "Chitral", "Kohat", "Bannu", "Dera Ismail Khan", "Swabi", "Haripur"
+    ],
+    "Balochistan": [
+        "Quetta", "Gwadar", "Turbat", "Khuzdar"
+    ],
+    "Gilgit-Baltistan": [
+        "Gilgit", "Skardu", "Hunza"
+    ],
+    "Azad Jammu and Kashmir": [
+        "Muzaffarabad", "Mirpur", "Rawalakot"
+    ]
+}
+
+# Overseas Priority Countries & Cities
+OVERSEAS_TARGETS = {
+    "UAE": ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah"],
+    "Saudi Arabia": ["Riyadh", "Jeddah", "Dammam", "Khobar"],
+    "Qatar": ["Doha"],
+    "Kuwait": ["Kuwait City", "Al Ahmadi", "Hawalli"],
+    "Oman": ["Muscat"],
+    "Bahrain": ["Manama"]
+}
+
+# Recognizable ATS domains
+SUPPORTED_ATS_DOMAINS = [
+    "greenhouse.io",
+    "jobs.lever.co",
+    "ashbyhq.com",
+    "myworkdayjobs.com",
+    "smartrecruiters.com",
+    "oraclecloud.com",
+    "successfactors.com"
+]
