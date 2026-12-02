@@ -1,12 +1,14 @@
 """Application configuration using pydantic-settings or os.environ."""
 import os
 from pathlib import Path
+from dotenv import load_dotenv
 
 
 def _csv_setting(name: str, default: str) -> tuple[str, ...]:
     return tuple(part.strip().lower() for part in os.getenv(name, default).split(",") if part.strip())
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 # Database
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{BASE_DIR}/jobs.db")
