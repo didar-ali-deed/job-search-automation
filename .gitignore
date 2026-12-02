@@ -26,9 +26,6 @@ wheels/
 
 # Virtual environments
 .venv/
-.pytest_cache/
-.claude/
-.gemini/
 env/
 ENV/
 env.bak/
@@ -61,5 +58,8 @@ htmlcov/
 
 # Antigravity artifacts
 .gemini/
+
+# Assistant state
+.claude/
 
 AGENTS.md
