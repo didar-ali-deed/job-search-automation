@@ -58,3 +58,5 @@ htmlcov/
 
 # Antigravity artifacts
 .gemini/
+
+AGENTS.md
