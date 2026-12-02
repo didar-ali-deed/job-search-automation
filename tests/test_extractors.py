@@ -6,16 +6,18 @@ from app.config import (
     MODE_OVERSEAS,
     MODE_PAKISTAN_ONSITE
 )
-from app.database import SessionLocal
+from app.database import create_database_engine, create_session_factory
 from app.services.discovery import DiscoveryEngine
 from app.services.deduplication import DeduplicationService
 from app.browser.page_extractor import PageExtractor
 from bs4 import BeautifulSoup
 
 
-def test_query_generation_all_four_modes():
+def test_query_generation_all_four_modes(tmp_path):
     """Verify query synthesis for arbitrary job titles across all 4 modes."""
-    db = SessionLocal()
+    db_path = tmp_path / "query-tests.sqlite3"
+    test_engine = create_database_engine(f"sqlite:///{db_path.as_posix()}")
+    db = create_session_factory(test_engine)()
     engine = DiscoveryEngine(db)
     
     # 1. Pakistan All
@@ -36,6 +38,7 @@ def test_query_generation_all_four_modes():
     assert any("onsite" in q.lower() or "office based" in q.lower() for q in q_onsite)
 
     db.close()
+    test_engine.dispose()
 
 
 def test_lever_closed_and_open_status_extraction():

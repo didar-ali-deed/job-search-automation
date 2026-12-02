@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.database import Base, engine, SessionLocal
+from app.database import Base, create_database_engine, create_session_factory, get_db
 from app.models import Job, SearchTask, ScheduledConfig
 from app.services.deduplication import DeduplicationService
 from app.services.job_parser import JobParser
@@ -33,10 +33,23 @@ from app.config import (
 
 
 @pytest.fixture(scope="session", autouse=True)
-def setup_test_db():
-    Base.metadata.create_all(bind=engine)
+def setup_test_db(tmp_path_factory):
+    db_path = tmp_path_factory.mktemp("system-db") / "isolated.sqlite3"
+    test_engine = create_database_engine(f"sqlite:///{db_path.as_posix()}")
+    Base.metadata.create_all(bind=test_engine)
+    test_sessions = create_session_factory(test_engine)
+
+    def get_test_db():
+        db = test_sessions()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = get_test_db
     yield
-    # Cleanup
+    app.dependency_overrides.clear()
+    test_engine.dispose()
 
 
 def test_dynamic_job_title_parsing():
@@ -178,8 +191,12 @@ def test_closed_vacancy_detection():
     assert status_info["status"] == "CLOSED"
 
 
-def test_fastapi_endpoints():
+def test_fastapi_endpoints(monkeypatch):
     """Verify all required FastAPI endpoints."""
+    async def fake_search_runner(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.api.search.background_search_runner", fake_search_runner)
     client = TestClient(app)
 
     # 1. Health check
