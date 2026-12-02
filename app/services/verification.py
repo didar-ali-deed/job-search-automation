@@ -1,16 +1,12 @@
 """Verification service to verify availability, status, and direct application links."""
-import asyncio
 import logging
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Any, Dict
 import httpx
 from bs4 import BeautifulSoup
 from app.browser.browser_manager import BrowserManager
-from app.browser.page_extractor import PageExtractor
-from app.sources.greenhouse import GreenhouseExtractor
-from app.sources.lever import LeverExtractor
-from app.sources.ashby import AshbyExtractor
-from app.sources.career_pages import CareerPagesExtractor
+from app.sources.registry import get_source_extractor
+from app.services.http_client import get_with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +39,7 @@ class VerificationService:
         http_status = None
 
         try:
-            resp = await self.client.get(target_url)
+            resp = await get_with_retries(self.client, target_url)
             http_status = resp.status_code
             final_url = str(resp.url)
             if resp.status_code == 200:
@@ -81,19 +77,24 @@ class VerificationService:
         page_text = soup.get_text(separator=" ", strip=True)
 
         # Match specific source extractor
-        extractor = CareerPagesExtractor
-        if GreenhouseExtractor.can_handle(final_url):
-            extractor = GreenhouseExtractor
-        elif LeverExtractor.can_handle(final_url):
-            extractor = LeverExtractor
-        elif AshbyExtractor.can_handle(final_url):
-            extractor = AshbyExtractor
+        extractor = get_source_extractor(final_url)
 
         details = extractor.extract_details(soup, final_url, page_text=page_text)
 
         status = details.get("vacancy_status", "STATUS UNCERTAIN")
         apply_url = details.get("direct_apply_url")
         notes = details.get("verification_notes") or f"Inspected with {extractor.__name__}: {status}"
+        if apply_url and apply_url != final_url:
+            try:
+                apply_response = await get_with_retries(self.client, apply_url)
+                if apply_response.status_code >= 400:
+                    apply_url = None
+                    status = "STATUS UNCERTAIN"
+                    notes = f"Application link returned HTTP {apply_response.status_code}"
+            except Exception as exc:
+                apply_url = None
+                status = "STATUS UNCERTAIN"
+                notes = f"Application link could not be verified: {exc}"
 
         return {
             "vacancy_status": status,

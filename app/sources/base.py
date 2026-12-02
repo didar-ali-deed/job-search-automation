@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 class BaseSourceExtractor(ABC):
     """Abstract base class for extracting job vacancies from career portals."""
+    priority = 50
 
     @classmethod
     @abstractmethod

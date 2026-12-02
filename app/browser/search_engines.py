@@ -11,6 +11,7 @@ import httpx
 from bs4 import BeautifulSoup
 from app.browser.browser_manager import BrowserManager
 from app.config import REQUEST_DELAY_MIN, REQUEST_DELAY_MAX
+from app.services.http_client import get_with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class SearchEngineManager:
     async def _search_duckduckgo(self, query: str, max_results: int) -> List[Dict[str, str]]:
         """Queries DuckDuckGo HTML endpoint."""
         url = f"https://html.duckduckgo.com/html/?q={quote_plus(query)}"
-        resp = await self.client.get(url)
+        resp = await get_with_retries(self.client, url)
         if resp.status_code != 200:
             raise RuntimeError(f"DuckDuckGo returned HTTP {resp.status_code}")
 
@@ -111,7 +112,7 @@ class SearchEngineManager:
     async def _search_bing(self, query: str, max_results: int) -> List[Dict[str, str]]:
         """Queries Bing Search via HTTP."""
         url = f"https://www.bing.com/search?q={quote_plus(query)}&setlang=en"
-        resp = await self.client.get(url)
+        resp = await get_with_retries(self.client, url)
         if resp.status_code != 200:
             raise RuntimeError(f"Bing returned HTTP {resp.status_code}")
 

@@ -8,6 +8,7 @@ from app.browser.page_extractor import PageExtractor
 
 class CareerPagesExtractor(BaseSourceExtractor):
     """Fallback extractor for company-hosted career pages and other ATSs (Workday, SmartRecruiters, SAP)."""
+    priority = 0
 
     @classmethod
     def can_handle(cls, url: str) -> bool:
