@@ -26,6 +26,9 @@ wheels/
 
 # Virtual environments
 .venv/
+.pytest_cache/
+.claude/
+.gemini/
 env/
 ENV/
 env.bak/

@@ -1,13 +1,21 @@
 """Database connection and session handling using SQLite and SQLAlchemy."""
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from app.config import DATABASE_URL
 
-# SQLite requires check_same_thread=False for multi-threaded FastAPI / Background Tasks
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+def create_database_engine(database_url: str) -> Engine:
+    """Create an engine for the configured store or an isolated test database."""
+    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
+    return create_engine(database_url, connect_args=connect_args)
 
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+def create_session_factory(database_engine: Engine) -> sessionmaker[Session]:
+    """Bind sessions to a supplied engine, keeping tests independent of jobs.db."""
+    return sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
+
+
+engine = create_database_engine(DATABASE_URL)
+SessionLocal = create_session_factory(engine)
 
 Base = declarative_base()
 
