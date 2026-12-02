@@ -45,6 +45,9 @@ class Job(Base):
     
     # Description and Snippet
     description = Column(Text, nullable=True)
+    relevance_score = Column(Integer, nullable=False, default=0)
+    score_breakdown = Column(Text, nullable=False, default="{}")
+    job_track = Column(String(40), nullable=False, default="other")
     
     # Verification details
     # Statuses: VERIFIED OPEN, APPLICATION PAGE AVAILABLE, STATUS UNCERTAIN, EXPIRED, CLOSED, UNVERIFIED

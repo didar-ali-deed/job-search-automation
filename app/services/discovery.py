@@ -2,6 +2,7 @@
 identifies official career pages, extracts job details, filters by search mode, and stores in SQLite.
 """
 import asyncio
+import json
 import logging
 import uuid
 from datetime import datetime
@@ -21,6 +22,7 @@ from app.browser.search_engines import SearchEngineManager
 from app.services.verification import VerificationService
 from app.services.deduplication import DeduplicationService
 from app.services.job_parser import JobParser
+from app.services.scoring import score_job
 from app.models import Job, SearchTask, VerificationLog
 
 logger = logging.getLogger(__name__)
@@ -166,6 +168,9 @@ class DiscoveryEngine:
                     visa_status = JobParser.detect_visa_sponsorship(combined_text)
                     if mode == MODE_OVERSEAS and visa_status in {"Not mentioned", "Not offered"}:
                         continue
+                    relevance = score_job(job_name, company, resolved_location, extracted.get("description", ""))
+                    if not relevance["eligible"]:
+                        continue
 
                     # Step 4: Generate canonical fingerprint & check duplicate
                     fingerprint = DeduplicationService.generate_fingerprint(job_name, company, resolved_location, url)
@@ -195,6 +200,9 @@ class DiscoveryEngine:
                         direct_apply_url=direct_apply,
                         source_domain=extracted.get("source_domain", DeduplicationService.normalize_url(url).split("/")[0]),
                         description=extracted.get("description", "")[:1000],
+                        relevance_score=relevance["score"],
+                        score_breakdown=json.dumps(relevance["breakdown"], sort_keys=True),
+                        job_track=relevance["track"],
                         vacancy_status=status_label,
                         verification_notes=verification_res.get("verification_notes", ""),
                         visa_sponsorship=visa_status,

@@ -18,6 +18,7 @@ from app.database import Base, engine, SessionLocal
 from app.models import Job, SearchTask, ScheduledConfig
 from app.services.deduplication import DeduplicationService
 from app.services.job_parser import JobParser
+from app.services.scoring import score_job
 from app.sources.greenhouse import GreenhouseExtractor
 from app.sources.lever import LeverExtractor
 from app.sources.ashby import AshbyExtractor
@@ -92,6 +93,28 @@ def test_job_parser_work_mode_and_eligibility():
     # Test Pakistan remote eligibility
     assert JobParser.check_pakistan_remote_eligibility("Worldwide remote position open to all countries") is True
     assert JobParser.check_pakistan_remote_eligibility("US Only, must be authorized to work in the US, W2 only") is False
+    assert JobParser.check_pakistan_remote_eligibility("Remote role with no country eligibility details") is False
+
+
+def test_profile_scoring_is_explainable_and_applies_seniority_rules():
+    junior = score_job("Junior Data Analyst", "Example", "Lahore, Pakistan", "Entry-level analytics role")
+    senior = score_job("Senior Data Analyst", "Example", "Lahore, Pakistan", "10 years experience")
+
+    assert junior["eligible"] is True
+    assert junior["score"] > 0
+    assert junior["track"] == "private_tech"
+    assert junior["breakdown"]["role_matches"]
+    assert senior["eligible"] is False
+    assert senior["score"] == 0
+
+
+def test_government_track_requires_bachelor_level_evidence():
+    without_degree = score_job("Data Analyst", "Government Department", "Islamabad", "Public sector vacancy")
+    with_degree = score_job("Data Analyst", "Government Department", "Islamabad", "BS degree required")
+
+    assert without_degree["track"] == "government"
+    assert without_degree["eligible"] is False
+    assert with_degree["eligible"] is True
 
 
 def test_visa_sponsorship_detection():

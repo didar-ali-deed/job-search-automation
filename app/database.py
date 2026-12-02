@@ -1,5 +1,6 @@
 """Database connection and session handling using SQLite and SQLAlchemy."""
 from sqlalchemy import Engine, create_engine
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 from app.config import DATABASE_URL
 
@@ -33,3 +34,16 @@ def init_db():
     """Initialize database tables."""
     import app.models  # Ensure models are loaded
     Base.metadata.create_all(bind=engine)
+    # Idempotent additive migration for existing personal databases.
+    inspector = inspect(engine)
+    if "jobs" in inspector.get_table_names():
+        existing = {column["name"] for column in inspector.get_columns("jobs")}
+        additions = {
+            "relevance_score": "INTEGER NOT NULL DEFAULT 0",
+            "score_breakdown": "TEXT NOT NULL DEFAULT '{}'",
+            "job_track": "VARCHAR(40) NOT NULL DEFAULT 'other'",
+        }
+        with engine.begin() as connection:
+            for name, definition in additions.items():
+                if name not in existing:
+                    connection.execute(text(f"ALTER TABLE jobs ADD COLUMN {name} {definition}"))

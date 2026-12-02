@@ -46,6 +46,9 @@ class JobResponse(BaseModel):
     direct_apply_url: Optional[str] = None
     source_domain: Optional[str] = None
     description: Optional[str] = None
+    relevance_score: int = 0
+    score_breakdown: str = "{}"
+    job_track: str = "other"
     vacancy_status: str
     verification_notes: Optional[str] = None
     last_verified_at: Optional[datetime] = None

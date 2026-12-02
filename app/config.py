@@ -2,6 +2,10 @@
 import os
 from pathlib import Path
 
+
+def _csv_setting(name: str, default: str) -> tuple[str, ...]:
+    return tuple(part.strip().lower() for part in os.getenv(name, default).split(",") if part.strip())
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # Database
@@ -103,3 +107,15 @@ SUPPORTED_ATS_DOMAINS = [
     "oraclecloud.com",
     "successfactors.com"
 ]
+
+# Deterministic profile rules. Environment overrides accept comma-separated terms.
+PROFILE_ROLE_KEYWORDS = _csv_setting(
+    "PROFILE_ROLE_KEYWORDS",
+    "ai engineer,ai/ml engineer,machine learning engineer,data analyst,data engineer,mis,network support,lab instructor,computer teacher",
+)
+PROFILE_MUST_HAVE = _csv_setting("PROFILE_MUST_HAVE", "")
+PROFILE_EXCLUDE = _csv_setting("PROFILE_EXCLUDE", "principal,director,vice president,10+ years,10 years experience")
+PROFILE_MAX_SENIORITY = os.getenv("PROFILE_MAX_SENIORITY", "junior").strip().lower()
+PROFILE_PRIVATE_TECH_KEYWORDS = _csv_setting("PROFILE_PRIVATE_TECH_KEYWORDS", "software,data,technology,network,ai,machine learning,it support")
+PROFILE_EDUCATION_KEYWORDS = _csv_setting("PROFILE_EDUCATION_KEYWORDS", "school,university,college,academy,teacher,instructor,lecturer")
+PROFILE_GOVERNMENT_KEYWORDS = _csv_setting("PROFILE_GOVERNMENT_KEYWORDS", "government,public sector,ministry,department,federal,provincial")
