@@ -18,6 +18,9 @@ BROWSER_HEADLESS = os.getenv("BROWSER_HEADLESS", "true").lower() in ("true", "1"
 BROWSER_TIMEOUT_MS = int(os.getenv("BROWSER_TIMEOUT_MS", "30000"))
 REQUEST_DELAY_MIN = float(os.getenv("REQUEST_DELAY_MIN", "1.0"))
 REQUEST_DELAY_MAX = float(os.getenv("REQUEST_DELAY_MAX", "2.5"))
+HOST_REQUEST_DELAY = float(os.getenv("HOST_REQUEST_DELAY", "2.0"))
+if HOST_REQUEST_DELAY < 0:
+    raise ValueError("HOST_REQUEST_DELAY cannot be negative")
 
 # API Host & Port
 APP_HOST = os.getenv("APP_HOST", "127.0.0.1")

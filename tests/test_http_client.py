@@ -24,6 +24,10 @@ def test_get_retries_transient_status_then_returns_success(monkeypatch):
         delays.append(delay)
 
     monkeypatch.setattr("app.services.http_client.asyncio.sleep", fake_sleep)
+    async def allow_request(client, url):
+        return None
+
+    monkeypatch.setattr("app.services.http_client.HOST_POLICY.wait", allow_request)
     client = FakeClient()
     response = asyncio.run(get_with_retries(client, "https://example.test/jobs"))
 

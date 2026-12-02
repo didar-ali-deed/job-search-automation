@@ -11,7 +11,7 @@ import httpx
 from bs4 import BeautifulSoup
 from app.browser.browser_manager import BrowserManager
 from app.config import REQUEST_DELAY_MIN, REQUEST_DELAY_MAX
-from app.services.http_client import get_with_retries
+from app.services.http_client import HOST_POLICY, get_with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +148,7 @@ class SearchEngineManager:
         page = await browser_mgr.new_page()
         try:
             url = f"https://www.google.com/search?q={quote_plus(query)}&hl=en"
+            await HOST_POLICY.wait(self.client, url)
             await page.goto(url, wait_until="domcontentloaded")
             await asyncio.sleep(1.5)
 

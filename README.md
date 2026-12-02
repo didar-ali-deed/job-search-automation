@@ -89,6 +89,11 @@ are DuckDuckGo, Bing, and Google via Playwright; `--source` restricts a run to o
 `--unseen-only`; `--stats` reports saved-job totals. Exports include relevance breakdown
 inputs, application state, and available apply links.
 
+HTTP requests check and cache each host's `robots.txt` for up to 24 hours and fail closed
+when rules deny access or cannot be fetched. `HOST_REQUEST_DELAY` sets the minimum delay
+between HTTP requests to a host. Robots rules do not replace a site's terms of service;
+review provider and employer terms before enabling a source.
+
 ### Optional Telegram digest
 
 Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` to receive the daily top-match
@@ -100,6 +105,7 @@ of unseen open matches delivered (1–100); successfully delivered jobs are mark
 - **Assumption:** the default role, include, and exclude keywords are a starting profile; tune them in `.env` for your actual qualifications and target employers.
 - **Assumption:** “closing soon” means an ISO-format deadline within seven calendar days.
 - **Assumption:** location and sponsorship eligibility are inferred from posting text and configured keyword lists; ambiguous postings are excluded from strict Pakistan-remote and overseas searches.
+- **Assumption:** public HTML search results may be used only where the selected search provider's terms permit it; `--source` lets you restrict runs to a provider you have reviewed.
 
 ### Running the FastAPI Server & Web Dashboard
 

@@ -6,7 +6,12 @@ import httpx
 from bs4 import BeautifulSoup
 from app.browser.browser_manager import BrowserManager
 from app.sources.registry import get_source_extractor
-from app.services.http_client import get_with_retries
+from app.services.http_client import (
+    HOST_POLICY,
+    RobotsDeniedError,
+    RobotsUnavailableError,
+    get_with_retries,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,12 +58,22 @@ class VerificationService:
                     "verification_notes": f"Vacancy link returned HTTP {resp.status_code} (Not Found / Gone)",
                     "verified_at": datetime.utcnow()
                 }
+        except (RobotsDeniedError, RobotsUnavailableError) as e:
+            return {
+                "vacancy_status": "STATUS UNCERTAIN",
+                "http_status": None,
+                "final_url": final_url,
+                "direct_apply_url": None,
+                "verification_notes": str(e),
+                "verified_at": datetime.utcnow(),
+            }
         except Exception as e:
             logger.info(f"Fast HTTP check failed for {target_url}: {e}. Retrying via Headless Chromium...")
 
         # If empty or anti-bot challenge suspected, render with Playwright
         if not html_content or len(html_content) < 500 or "javascript" in html_content[:200].lower():
             try:
+                await HOST_POLICY.wait(self.client, final_url)
                 browser_mgr = await BrowserManager.get_instance()
                 html_content = await browser_mgr.fetch_page_content(final_url)
                 http_status = 200
