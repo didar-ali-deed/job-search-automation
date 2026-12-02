@@ -71,14 +71,23 @@ pip install -r requirements.txt
 playwright install chromium
 ```
 
-### Running the Interactive CLI
+### Running the CLI
 
 ```bash
-python run.py
+python run.py --title "Data Analyst" --mode pakistan_all --dry-run
+python run.py --title "Data Analyst" --limit 10 --source duckduckgo
+python run.py --stats
+python run.py --since 2026-01-01 --export csv --output recent-jobs.csv
+python run.py --export xlsx --output jobs.xlsx
+python run.py --server
 ```
-1. Enter dynamic job titles separated by commas.
-2. Select one of the 4 search options.
-3. Review discovered vacancies in the formatted table.
+
+Repeat `--title` for multiple roles or provide a comma-separated list. Search providers
+are DuckDuckGo, Bing, and Google via Playwright; `--source` restricts a run to one provider.
+`--dry-run` prints the first four planned queries per title without making search requests.
+`--limit` applies per title. Reports can be limited with `--since YYYY-MM-DD` and
+`--unseen-only`; `--stats` reports saved-job totals. Exports include relevance breakdown
+inputs, application state, and available apply links.
 
 ### Running the FastAPI Server & Web Dashboard
 

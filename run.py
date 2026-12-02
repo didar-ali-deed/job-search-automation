@@ -1,136 +1,176 @@
-"""Zero-Cost Job Search Automation CLI & Server Runner.
-
-Usage:
-  python run.py             # Interactive CLI mode
-  python run.py --server    # Launch FastAPI Server
-  python run.py --all       # Launch Server + Interactive CLI
-"""
-import sys
-import os
+"""Argument-driven job search CLI and FastAPI server launcher."""
+import argparse
 import asyncio
+import csv
+import logging
+import sys
 import uuid
-from typing import List
+from datetime import date, datetime, time
+from pathlib import Path
+from typing import Sequence
+
 from rich.console import Console
 from rich.table import Table
-from rich.prompt import Prompt
 
-# Add root directory to python path
-sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
-
-from app.config import (
-    MODE_PAKISTAN_ALL,
-    MODE_REMOTE_PAKISTAN,
-    MODE_OVERSEAS,
-    MODE_PAKISTAN_ONSITE,
-    SEARCH_MODE_DETAILS,
-    APP_HOST,
-    APP_PORT
-)
-from app.database import init_db, SessionLocal
+from app.config import APP_HOST, APP_PORT, MODE_PAKISTAN_ALL, VALID_SEARCH_MODES
+from app.database import SessionLocal, init_db
+from app.models import Job, SearchTask
 from app.services.discovery import DiscoveryEngine
-from app.models import Job
 
 console = Console()
+EXPORT_FIELDS = (
+    "job_title", "company", "location", "country", "work_mode", "relevance_score",
+    "job_track", "vacancy_status", "application_deadline", "original_vacancy_url",
+    "direct_apply_url", "tracking_status",
+)
 
 
-def display_results_table(jobs: List[Job]):
-    """Renders the required clean search results table in the terminal."""
-    if not jobs:
-        console.print("\n[yellow]No jobs matching the criteria were found.[/yellow]\n")
-        return
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Find and track relevant job postings.")
+    parser.add_argument("--server", action="store_true", help="Start the FastAPI dashboard")
+    parser.add_argument("--all", action="store_true", help="Start server mode (CLI runs separately)")
+    parser.add_argument("--title", action="append", help="Target job title; repeat or comma-separate")
+    parser.add_argument("--mode", choices=VALID_SEARCH_MODES, default=MODE_PAKISTAN_ALL)
+    parser.add_argument("--dry-run", action="store_true", help="Print planned queries without searching")
+    parser.add_argument("--source", choices=("duckduckgo", "bing", "google"), help="Use one search provider")
+    parser.add_argument("--limit", type=int, default=10, help="Maximum postings per title (1–100)")
+    parser.add_argument("--since", type=date.fromisoformat, help="Only report jobs created on/after YYYY-MM-DD")
+    parser.add_argument("--stats", "--report", action="store_true", help="Show saved-job statistics")
+    parser.add_argument("--export", choices=("csv", "xlsx"), help="Export the current report")
+    parser.add_argument("--output", type=Path, help="Export path; defaults to jobs.<format>")
+    parser.add_argument("--unseen-only", action="store_true", help="Only report jobs not shown before")
+    parser.add_argument("--verbose", action="store_true", help="Enable debug logging")
+    return parser
 
-    table = Table(title="[bold green]Search Results — Discovered Vacancies[/bold green]", show_lines=True)
-    table.add_column("Job Title", style="cyan", no_wrap=False)
-    table.add_column("Company", style="magenta")
-    table.add_column("Location", style="yellow")
-    table.add_column("Work Mode", style="blue")
-    table.add_column("Status", style="bold")
-    table.add_column("Visa / Relocation", style="dim")
-    table.add_column("Official Vacancy URL", style="underline")
-    table.add_column("Direct Apply URL", style="bold underline green")
 
-    for j in jobs:
-        status_color = "green" if j.vacancy_status in ("VERIFIED OPEN", "APPLICATION PAGE AVAILABLE") else "red" if j.vacancy_status in ("CLOSED", "EXPIRED") else "yellow"
+def _titles(values: Sequence[str] | None) -> list[str]:
+    return [part.strip() for value in (values or []) for part in value.split(",") if part.strip()]
+
+
+def _job_query(db, since: date | None, unseen_only: bool):
+    query = db.query(Job)
+    if since:
+        start = datetime.combine(since, time.min)
+        query = query.filter(Job.created_at >= start)
+    if unseen_only:
+        query = query.filter(Job.last_shown_at.is_(None))
+    return query.order_by(Job.relevance_score.desc(), Job.created_at.desc())
+
+
+def _display_jobs(jobs: Sequence[Job]) -> None:
+    table = Table(title="Job matches", show_lines=True)
+    for column in ("Score", "Title", "Company", "Location", "Deadline", "Status", "Apply"):
+        table.add_column(column, overflow="fold")
+    for job in jobs:
         table.add_row(
-            j.job_title,
-            j.company,
-            j.location,
-            j.work_mode,
-            f"[{status_color}]{j.vacancy_status}[/{status_color}]",
-            j.visa_sponsorship or "Not mentioned",
-            j.original_vacancy_url,
-            j.direct_apply_url or "[dim]Not directly exposed[/dim]"
+            str(job.relevance_score), job.job_title, job.company, job.location,
+            job.application_deadline or "—", job.vacancy_status,
+            job.direct_apply_url or job.original_vacancy_url,
         )
-
     console.print(table)
 
 
-async def run_cli_search():
-    """Interactive CLI meeting all mandatory requirements."""
-    init_db()
-
-    console.print("\n[bold cyan]===========================================================[/bold cyan]")
-    console.print("[bold cyan]       ZERO-COST INTELLIGENT JOB SEARCH AUTOMATION         [/bold cyan]")
-    console.print("[dim]   Direct Career Pages • Verified Open Status • Zero-Paid APIs[/dim]")
-    console.print("[bold cyan]===========================================================[/bold cyan]\n")
-
-    # Dynamic Job Title Input
-    n = input("Enter job title(s), separated by commas: ").strip()
-    job_titles = [title.strip() for title in n.split(",") if title.strip()]
-
-    if not job_titles:
-        console.print("[red]Error: You must enter at least one job title.[/red]")
+def _export_jobs(jobs: Sequence[Job], path: Path, export_format: str) -> None:
+    rows = [{field: getattr(job, field) for field in EXPORT_FIELDS} for job in jobs]
+    if export_format == "csv":
+        with path.open("w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.DictWriter(handle, fieldnames=EXPORT_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
         return
 
-    console.print(f"\n[green]Searching for target roles:[/green] {', '.join(job_titles)}")
+    from openpyxl import Workbook
 
-    console.print("\n[bold]Select Job Search Option:[/bold]")
-    console.print("  [1] OPTION 1: PAKISTAN — ALL CITIES (Punjab, Sindh, KPK, Balochistan, GB, AJK)")
-    console.print("  [2] OPTION 2: REMOTE — PAKISTAN-ELIGIBLE ONLY (Worldwide / EMEA / Asia)")
-    console.print("  [3] OPTION 3: OVERSEAS — RELOCATION OPPORTUNITIES (UAE, Saudi, Qatar, Kuwait, etc.)")
-    console.print("  [4] OPTION 4: PAKISTAN — STRICTLY ONSITE (No Remote / Hybrid)")
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Jobs"
+    sheet.append(list(EXPORT_FIELDS))
+    for row in rows:
+        sheet.append([row[field] for field in EXPORT_FIELDS])
+    workbook.save(path)
 
-    mode_choice = input("\nEnter choice [1-4] (default: 1): ").strip()
-    mode_map = {
-        "1": MODE_PAKISTAN_ALL,
-        "2": MODE_REMOTE_PAKISTAN,
-        "3": MODE_OVERSEAS,
-        "4": MODE_PAKISTAN_ONSITE,
-    }
-    mode = mode_map.get(mode_choice, MODE_PAKISTAN_ALL)
-    mode_title = SEARCH_MODE_DETAILS[mode]["title"]
 
-    console.print(f"\n[bold blue]Selected Mode:[/bold blue] {mode_title}")
-    console.print("[yellow]Browsing official career portals and verifying live vacancies... Please wait...[/yellow]\n")
+def _show_stats(db) -> None:
+    total = db.query(Job).count()
+    new = db.query(Job).filter(Job.tracking_status == "new").count()
+    applied = db.query(Job).filter(Job.tracking_status == "applied").count()
+    completed_searches = db.query(SearchTask).filter(SearchTask.status == "COMPLETED").count()
+    console.print(f"Jobs: {total} | New: {new} | Applied: {applied} | Completed searches: {completed_searches}")
 
-    task_id = f"cli-{uuid.uuid4().hex[:8]}"
+
+async def run_search(titles: list[str], mode: str, limit: int, source: str | None) -> None:
+    init_db()
     db = SessionLocal()
     try:
-        engine = DiscoveryEngine(db)
-        task = await engine.execute_search(task_id, job_titles, mode, max_results_per_title=10)
-
-        # Retrieve discovered jobs for this task
-        jobs = db.query(Job).filter(Job.search_task_id == task.id).order_by(
-            (Job.vacancy_status == "VERIFIED OPEN").desc(),
-            (Job.vacancy_status == "APPLICATION PAGE AVAILABLE").desc()
-        ).all()
-
-        console.print(f"\n[bold green]Search Complete![/bold green] Found {task.total_found} vacancies ({task.verified_open_count} verified open / application page available).")
-        display_results_table(jobs)
-
+        task = await DiscoveryEngine(db).execute_search(
+            f"cli-{uuid.uuid4().hex[:12]}", titles, mode,
+            max_results_per_title=limit, source=source,
+        )
+        console.print(f"Search {task.status.lower()}: found {task.total_found} new matches.")
+        jobs = db.query(Job).filter(Job.search_task_id == task.id).order_by(Job.relevance_score.desc()).all()
+        _display_jobs(jobs)
     finally:
         db.close()
 
 
-def run_server():
-    """Starts the FastAPI Uvicorn Server."""
+def run_server() -> None:
     import uvicorn
-    console.print(f"[bold green]Starting FastAPI server at http://{APP_HOST}:{APP_PORT}[/bold green]")
+
     uvicorn.run("app.main:app", host=APP_HOST, port=APP_PORT, reload=False)
 
 
-if __name__ == "__main__":
-    if "--server" in sys.argv:
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO)
+    if not 1 <= args.limit <= 100:
+        raise SystemExit("--limit must be between 1 and 100")
+    if args.server or args.all:
         run_server()
-    else:
-        asyncio.run(run_cli_search())
+        return 0
+
+    titles = _titles(args.title)
+    if args.stats or args.export or args.since or args.unseen_only:
+        init_db()
+        db = SessionLocal()
+        try:
+            if args.stats:
+                _show_stats(db)
+            if args.export or args.since or args.unseen_only:
+                jobs = _job_query(db, args.since, args.unseen_only).all()
+                if args.export:
+                    path = args.output or Path(f"jobs.{args.export}")
+                    _export_jobs(jobs, path, args.export)
+                    console.print(f"Exported {len(jobs)} jobs to {path}")
+                else:
+                    _display_jobs(jobs)
+        finally:
+            db.close()
+        return 0
+
+    if not titles:
+        raw = input("Job titles, comma-separated: ").strip()
+        titles = _titles([raw])
+    if not titles:
+        raise SystemExit("Provide at least one --title")
+
+    if args.dry_run:
+        from app.database import SessionLocal
+
+        db = SessionLocal()
+        engine = DiscoveryEngine(db)
+        try:
+            for title in titles:
+                console.print(f"[bold]{title}[/bold]")
+                for query in engine.generate_search_queries(title, args.mode)[:4]:
+                    console.print(f" • {query}")
+        finally:
+            asyncio.run(engine.close())
+            db.close()
+        return 0
+
+    asyncio.run(run_search(titles, args.mode, args.limit, args.source))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

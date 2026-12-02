@@ -99,7 +99,8 @@ class DiscoveryEngine:
         task_id: str,
         job_titles: List[str],
         mode: str,
-        max_results_per_title: int = 15
+        max_results_per_title: int = 15,
+        source: Optional[str] = None,
     ) -> SearchTask:
         """Executes full search lifecycle for a set of titles."""
         task = self.db.query(SearchTask).filter(SearchTask.id == task_id).first()
@@ -127,7 +128,7 @@ class DiscoveryEngine:
                 # Execute queries across search engines with fallback
                 for q in queries[:4]:  # Execute top 4 targeted queries per title
                     try:
-                        results = await self.search_mgr.search(q, max_results=10)
+                        results = await self.search_mgr.search(q, max_results=10, source=source)
                         for r in results:
                             # Prioritize direct career pages and ATS URLs
                             if self._is_promising_career_url(r["url"]):

@@ -39,38 +39,28 @@ class SearchEngineManager:
     async def close(self):
         await self.client.aclose()
 
-    async def search(self, query: str, max_results: int = 15) -> List[Dict[str, str]]:
+    async def search(self, query: str, max_results: int = 15, source: Optional[str] = None) -> List[Dict[str, str]]:
         """Executes a search using fallback chain: DuckDuckGo -> Bing -> Google."""
         results: List[Dict[str, str]] = []
         delay = random.uniform(REQUEST_DELAY_MIN, REQUEST_DELAY_MAX)
         await asyncio.sleep(delay)
 
-        # 1. Try DuckDuckGo HTML / Lite (zero-cost, reliable)
-        try:
-            results = await self._search_duckduckgo(query, max_results)
-            if results:
-                logger.info(f"DuckDuckGo returned {len(results)} results for query: '{query}'")
-                return results
-        except Exception as e:
-            logger.warning(f"DuckDuckGo search failed for query '{query}': {e}. Falling back to Bing.")
-
-        # 2. Try Bing
-        try:
-            results = await self._search_bing(query, max_results)
-            if results:
-                logger.info(f"Bing returned {len(results)} results for query: '{query}'")
-                return results
-        except Exception as e:
-            logger.warning(f"Bing search failed for query '{query}': {e}. Falling back to Google.")
-
-        # 3. Try Google via Headless Chromium
-        try:
-            results = await self._search_google_browser(query, max_results)
-            if results:
-                logger.info(f"Google Browser returned {len(results)} results for query: '{query}'")
-                return results
-        except Exception as e:
-            logger.warning(f"Google search fallback failed for query '{query}': {e}.")
+        searchers = {
+            "duckduckgo": self._search_duckduckgo,
+            "bing": self._search_bing,
+            "google": self._search_google_browser,
+        }
+        selected = [source] if source else list(searchers)
+        for name in selected:
+            if name not in searchers:
+                raise ValueError(f"Unknown search source: {name}")
+            try:
+                results = await searchers[name](query, max_results)
+                if results:
+                    logger.info("%s returned %s results for query: %r", name, len(results), query)
+                    return results
+            except Exception as exc:
+                logger.warning("%s search failed for query %r: %s", name, query, exc)
 
         return results
 
