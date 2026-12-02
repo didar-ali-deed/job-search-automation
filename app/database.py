@@ -42,6 +42,9 @@ def init_db():
             "relevance_score": "INTEGER NOT NULL DEFAULT 0",
             "score_breakdown": "TEXT NOT NULL DEFAULT '{}'",
             "job_track": "VARCHAR(40) NOT NULL DEFAULT 'other'",
+            "tracking_status": "VARCHAR(20) NOT NULL DEFAULT 'new'",
+            "application_notes": "TEXT",
+            "last_shown_at": "DATETIME",
         }
         with engine.begin() as connection:
             for name, definition in additions.items():

@@ -1,7 +1,7 @@
 """Pydantic schemas for request/response validation."""
 from typing import List, Optional, Dict, Any
-from datetime import datetime
-from pydantic import BaseModel, Field, HttpUrl, ConfigDict
+from datetime import date, datetime
+from pydantic import BaseModel, Field, HttpUrl, ConfigDict, field_validator
 
 
 class SearchRequest(BaseModel):
@@ -55,8 +55,24 @@ class JobResponse(BaseModel):
     visa_sponsorship: Optional[str] = "Not mentioned"
     publication_date: Optional[str] = None
     application_deadline: Optional[str] = None
+    tracking_status: str = "new"
+    application_notes: Optional[str] = None
+    closing_soon: bool = False
     is_bookmarked: bool = False
     created_at: datetime
+
+
+class JobTrackingUpdate(BaseModel):
+    tracking_status: str = Field(pattern="^(new|saved|applied|interview|rejected)$")
+    application_deadline: Optional[str] = Field(default=None, max_length=100)
+    application_notes: Optional[str] = None
+
+    @field_validator("application_deadline")
+    @classmethod
+    def validate_deadline(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None:
+            date.fromisoformat(value)
+        return value
 
 
 class VerifyJobResponse(BaseModel):

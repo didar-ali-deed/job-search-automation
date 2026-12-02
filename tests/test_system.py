@@ -19,6 +19,7 @@ from app.models import Job, SearchTask, ScheduledConfig
 from app.services.deduplication import DeduplicationService
 from app.services.job_parser import JobParser
 from app.services.scoring import score_job
+from app.schemas import JobTrackingUpdate
 from app.sources.greenhouse import GreenhouseExtractor
 from app.sources.lever import LeverExtractor
 from app.sources.ashby import AshbyExtractor
@@ -115,6 +116,17 @@ def test_government_track_requires_bachelor_level_evidence():
     assert without_degree["track"] == "government"
     assert without_degree["eligible"] is False
     assert with_degree["eligible"] is True
+
+
+def test_tracking_schema_validates_status_and_iso_deadline():
+    update = JobTrackingUpdate(
+        tracking_status="applied", application_deadline="2027-01-15", application_notes="Recruiter referral"
+    )
+    assert update.tracking_status == "applied"
+    with pytest.raises(ValueError):
+        JobTrackingUpdate(tracking_status="maybe")
+    with pytest.raises(ValueError):
+        JobTrackingUpdate(tracking_status="saved", application_deadline="next Friday")
 
 
 def test_visa_sponsorship_detection():

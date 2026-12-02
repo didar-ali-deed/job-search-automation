@@ -1,12 +1,13 @@
 """Jobs API Router for retrieving, filtering, and re-verifying discovered vacancies."""
 from typing import List, Optional
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
 from app.database import get_db
 from app.models import Job, VerificationLog
-from app.schemas import JobResponse, VerifyJobResponse
+from app.schemas import JobResponse, JobTrackingUpdate, VerifyJobResponse
 from app.services.verification import VerificationService
 
 router = APIRouter(prefix="/api/jobs", tags=["Jobs"])
@@ -20,6 +21,7 @@ def get_jobs(
     search: Optional[str] = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    unseen_only: bool = False,
     db: Session = Depends(get_db)
 ):
     """Retrieve discovered vacancies with sorting:
@@ -27,6 +29,8 @@ def get_jobs(
     2. Newest vacancies.
     """
     query = db.query(Job)
+    if unseen_only:
+        query = query.filter(Job.last_shown_at.is_(None))
 
     if status:
         query = query.filter(Job.vacancy_status == status)
@@ -49,6 +53,31 @@ def get_jobs(
     ).offset(offset).limit(limit).all()
 
     return jobs
+
+
+@router.patch("/{job_id}/tracking", response_model=JobResponse)
+def update_job_tracking(job_id: int, update: JobTrackingUpdate, db: Session = Depends(get_db)):
+    """Update application state, deadline, and personal notes for a job."""
+    job = db.query(Job).filter(Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job vacancy not found")
+    job.tracking_status = update.tracking_status
+    job.application_deadline = update.application_deadline
+    job.application_notes = update.application_notes
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+@router.post("/{job_id}/shown")
+def mark_job_shown(job_id: int, db: Session = Depends(get_db)):
+    """Record that a job has been presented to the user."""
+    job = db.query(Job).filter(Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job vacancy not found")
+    job.last_shown_at = datetime.utcnow()
+    db.commit()
+    return {"id": job.id, "last_shown_at": job.last_shown_at}
 
 
 @router.get("/{job_id}", response_model=JobResponse)

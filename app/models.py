@@ -1,5 +1,6 @@
 """SQLAlchemy models for Job, SearchTask, SearchHistory, and VerificationLog."""
 import datetime
+from datetime import date
 from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, ForeignKey, Index
 from sqlalchemy.orm import relationship
 from app.database import Base
@@ -62,6 +63,9 @@ class Job(Base):
     # Metadata
     publication_date = Column(String(100), nullable=True)
     application_deadline = Column(String(100), nullable=True)
+    tracking_status = Column(String(20), nullable=False, default="new", index=True)
+    application_notes = Column(Text, nullable=True)
+    last_shown_at = Column(DateTime, nullable=True)
     is_bookmarked = Column(Boolean, default=False)
     search_task_id = Column(String(64), ForeignKey("search_tasks.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
@@ -69,6 +73,18 @@ class Job(Base):
 
     search_task = relationship("SearchTask", back_populates="jobs")
     verifications = relationship("VerificationLog", back_populates="job", cascade="all, delete-orphan")
+
+    @property
+    def closing_soon(self) -> bool:
+        """Whether an ISO-format deadline falls within the next seven days."""
+        if not self.application_deadline:
+            return False
+        try:
+            deadline = date.fromisoformat(self.application_deadline[:10])
+        except ValueError:
+            return False
+        days_remaining = (deadline - date.today()).days
+        return 0 <= days_remaining <= 7
 
 
 class VerificationLog(Base):
