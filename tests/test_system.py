@@ -62,6 +62,24 @@ def test_deduplication_fingerprinting():
     assert fp1 == fp2
 
 
+def test_deduplication_includes_normalized_location_and_canonical_url():
+    fingerprint = DeduplicationService.generate_fingerprint(
+        "Data Analyst", "Example Inc", "Islamabad, Pakistan",
+        "https://www.example.com/jobs/42?utm_source=board#apply",
+    )
+    same_posting = DeduplicationService.generate_fingerprint(
+        "data analyst", "example inc", "Islamabad Pakistan",
+        "https://example.com/jobs/42?ref=search",
+    )
+    different_location = DeduplicationService.generate_fingerprint(
+        "data analyst", "example inc", "Karachi Pakistan",
+        "https://example.com/jobs/42",
+    )
+
+    assert fingerprint == same_posting
+    assert fingerprint != different_location
+
+
 def test_job_parser_work_mode_and_eligibility():
     """Verify parsing of Remote, Hybrid, Onsite, and Pakistan Remote eligibility."""
     # Test Hybrid

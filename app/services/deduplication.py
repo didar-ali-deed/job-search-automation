@@ -16,21 +16,22 @@ class DeduplicationService:
 
     @classmethod
     def normalize_url(cls, url: str) -> str:
-        """Strips query parameters, tracking tags (utm_*), and trailing slashes."""
+        """Normalize host and path while discarding query strings and fragments."""
         if not url:
             return ""
         parsed = urlparse(url)
         clean_path = parsed.path.rstrip("/")
         # We keep host and clean path
-        return f"{parsed.netloc.lower()}{clean_path.lower()}"
+        host = parsed.netloc.lower().removeprefix("www.")
+        return f"{host}{clean_path.lower()}"
 
     @classmethod
     def generate_fingerprint(cls, title: str, company: str, location: str, url: str) -> str:
-        """Creates an SHA-256 fingerprint from company, title, and clean URL."""
+        """Hash normalized posting identity and canonical URL into a stable key."""
         norm_title = cls.normalize_string(title)
         norm_company = cls.normalize_string(company)
+        norm_location = cls.normalize_string(location)
         norm_url = cls.normalize_url(url)
 
-        # Primary fingerprint: company + normalized job title + path
-        raw_key = f"{norm_company}::{norm_title}::{norm_url}"
+        raw_key = f"{norm_title}::{norm_company}::{norm_location}::{norm_url}"
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
