@@ -95,6 +95,12 @@ Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` to receive the daily t
 digest. Leave either value blank to disable delivery. `DIGEST_TOP_N` controls the number
 of unseen open matches delivered (1–100); successfully delivered jobs are marked shown.
 
+### Assumptions to review
+
+- **Assumption:** the default role, include, and exclude keywords are a starting profile; tune them in `.env` for your actual qualifications and target employers.
+- **Assumption:** “closing soon” means an ISO-format deadline within seven calendar days.
+- **Assumption:** location and sponsorship eligibility are inferred from posting text and configured keyword lists; ambiguous postings are excluded from strict Pakistan-remote and overseas searches.
+
 ### Running the FastAPI Server & Web Dashboard
 
 ```bash
