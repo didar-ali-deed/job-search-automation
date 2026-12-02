@@ -89,6 +89,12 @@ are DuckDuckGo, Bing, and Google via Playwright; `--source` restricts a run to o
 `--unseen-only`; `--stats` reports saved-job totals. Exports include relevance breakdown
 inputs, application state, and available apply links.
 
+### Optional Telegram digest
+
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env` to receive the daily top-match
+digest. Leave either value blank to disable delivery. `DIGEST_TOP_N` controls the number
+of unseen open matches delivered (1–100); successfully delivered jobs are marked shown.
+
 ### Running the FastAPI Server & Web Dashboard
 
 ```bash

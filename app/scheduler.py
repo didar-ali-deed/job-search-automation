@@ -22,7 +22,6 @@ async def run_daily_job_search():
         active_configs = db.query(ScheduledConfig).filter(ScheduledConfig.is_active == True).all()
         if not active_configs:
             logger.info("No active scheduled search configurations found.")
-            return
 
         for cfg in active_configs:
             titles = [t.strip() for t in cfg.job_titles.split(",") if t.strip()]
@@ -35,6 +34,13 @@ async def run_daily_job_search():
             await engine.execute_search(task_id, titles, cfg.mode, max_results_per_title=15)
             cfg.last_run_at = datetime.utcnow()
             db.commit()
+
+        from app.services.notifications import send_daily_digest
+        try:
+            sent = await send_daily_digest(db)
+            logger.info("Daily digest delivered for %s jobs", sent)
+        except Exception:
+            logger.exception("Daily job digest delivery failed")
 
     except Exception as e:
         logger.error(f"Scheduled search failed: {e}")

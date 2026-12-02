@@ -70,6 +70,14 @@ def _display_jobs(jobs: Sequence[Job]) -> None:
     console.print(table)
 
 
+def _mark_shown(db, jobs: Sequence[Job]) -> None:
+    """Persist presentation state after a report or search result is displayed."""
+    shown_at = datetime.utcnow()
+    for job in jobs:
+        job.last_shown_at = shown_at
+    db.commit()
+
+
 def _export_jobs(jobs: Sequence[Job], path: Path, export_format: str) -> None:
     rows = [{field: getattr(job, field) for field in EXPORT_FIELDS} for job in jobs]
     if export_format == "csv":
@@ -109,6 +117,7 @@ async def run_search(titles: list[str], mode: str, limit: int, source: str | Non
         console.print(f"Search {task.status.lower()}: found {task.total_found} new matches.")
         jobs = db.query(Job).filter(Job.search_task_id == task.id).order_by(Job.relevance_score.desc()).all()
         _display_jobs(jobs)
+        _mark_shown(db, jobs)
     finally:
         db.close()
 
@@ -140,9 +149,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.export:
                     path = args.output or Path(f"jobs.{args.export}")
                     _export_jobs(jobs, path, args.export)
+                    _mark_shown(db, jobs)
                     console.print(f"Exported {len(jobs)} jobs to {path}")
                 else:
                     _display_jobs(jobs)
+                    _mark_shown(db, jobs)
         finally:
             db.close()
         return 0

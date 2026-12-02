@@ -119,3 +119,8 @@ PROFILE_MAX_SENIORITY = os.getenv("PROFILE_MAX_SENIORITY", "junior").strip().low
 PROFILE_PRIVATE_TECH_KEYWORDS = _csv_setting("PROFILE_PRIVATE_TECH_KEYWORDS", "software,data,technology,network,ai,machine learning,it support")
 PROFILE_EDUCATION_KEYWORDS = _csv_setting("PROFILE_EDUCATION_KEYWORDS", "school,university,college,academy,teacher,instructor,lecturer")
 PROFILE_GOVERNMENT_KEYWORDS = _csv_setting("PROFILE_GOVERNMENT_KEYWORDS", "government,public sector,ministry,department,federal,provincial")
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+DIGEST_TOP_N = int(os.getenv("DIGEST_TOP_N", "10"))
+if DIGEST_TOP_N < 1 or DIGEST_TOP_N > 100:
+    raise ValueError("DIGEST_TOP_N must be between 1 and 100")
