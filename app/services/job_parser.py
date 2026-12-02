@@ -104,12 +104,9 @@ class JobParser:
                 if c.lower() in combined:
                     return country, f"{c}, {country}"
 
-        if mode == MODE_REMOTE_PAKISTAN:
+        if mode == MODE_REMOTE_PAKISTAN and cls.check_pakistan_remote_eligibility(combined):
             return "Remote (Pakistan Eligible)", location or "Worldwide Remote"
-        elif mode in (MODE_PAKISTAN_ALL, MODE_PAKISTAN_ONSITE):
-            return "Pakistan", location if location and location != "Unspecified" else "Pakistan"
-        else:
-            return "Overseas", location or "International"
+        return "Unknown", location or "Unspecified"
 
     @classmethod
     def check_pakistan_remote_eligibility(cls, text: str) -> bool:
@@ -130,8 +127,7 @@ class JobParser:
             if pos in text_lower:
                 return True
 
-        # If not explicitly restricted and is generic remote, default to eligible
-        return True
+        return False
 
     @classmethod
     def detect_visa_sponsorship(cls, text: str) -> str:

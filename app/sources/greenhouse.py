@@ -27,11 +27,6 @@ class GreenhouseExtractor(BaseSourceExtractor):
         if comp_el:
             company = comp_el.get_text(strip=True).replace("at ", "").strip()
         
-        if not company:
-            # Extract from URL path: e.g. boards.greenhouse.io/company_name/jobs/...
-            match = re.search(r"greenhouse\.io/(?:embed/job_board\?for=)?([^/]+)", url)
-            if match:
-                company = match.group(1).replace("-", " ").title()
 
         # 3. Location
         location_el = soup.find("div", class_="location") or soup.find("span", class_="location")
@@ -47,7 +42,7 @@ class GreenhouseExtractor(BaseSourceExtractor):
             form = soup.find("form", id="application_form") or soup.find("form")
             if form:
                 status = "VERIFIED OPEN"
-                apply_url = f"{url.split('#')[0]}#app"
+                apply_url = url.split("#", 1)[0]
             else:
                 apply_link = soup.find("a", href=re.compile(r"apply", re.I))
                 if apply_link:
@@ -55,7 +50,7 @@ class GreenhouseExtractor(BaseSourceExtractor):
                     apply_url = urljoin(url, apply_link["href"])
                 else:
                     status = "STATUS UNCERTAIN"
-                    apply_url = url
+                    apply_url = None
 
         return {
             "job_title": title,

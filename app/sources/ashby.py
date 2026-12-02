@@ -21,11 +21,9 @@ class AshbyExtractor(BaseSourceExtractor):
         title_el = soup.find("h1")
         title = title_el.get_text(strip=True) if title_el else ""
 
-        # 2. Company from URL
-        company = ""
-        match = re.search(r"ashbyhq\.com/([^/]+)", url)
-        if match:
-            company = match.group(1).replace("-", " ").title()
+        # Company identity must come from page content, not an ATS board slug.
+        company_el = soup.find(attrs={"data-testid": re.compile(r"company", re.I)})
+        company = company_el.get_text(strip=True) if company_el else ""
 
         # 3. Location
         location = "Unspecified"
@@ -50,8 +48,8 @@ class AshbyExtractor(BaseSourceExtractor):
                 status = "APPLICATION PAGE AVAILABLE"
                 apply_url = urljoin(url, apply_btn["href"])
             else:
-                status = "APPLICATION PAGE AVAILABLE"
-                apply_url = f"{url.split('?')[0].rstrip('/')}/application"
+                status = "STATUS UNCERTAIN"
+                apply_url = None
 
         return {
             "job_title": title,

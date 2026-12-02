@@ -20,16 +20,11 @@ class CareerPagesExtractor(BaseSourceExtractor):
 
         # 1. Job title and company extraction
         title_company = PageExtractor.extract_title_and_company(soup)
-        job_title = title_company["job_title"] or "Open Vacancy"
-        company = title_company["company"]
-
-        if not company:
-            # Guess company from domain name e.g. careers.netflix.com -> Netflix
-            parts = domain.replace("www.", "").replace("careers.", "").replace("jobs.", "").split(".")
-            company = parts[0].capitalize() if parts else "Direct Employer"
+        job_title = title_company["job_title"] or ""
+        company = title_company["company"] or ""
 
         # 2. Location
-        location = "Pakistan"
+        location = "Unspecified"
         # Search for location clues in text or elements
         loc_patterns = [
             r"location[:\s]+([A-Za-z\s,]+)",
@@ -48,7 +43,7 @@ class CareerPagesExtractor(BaseSourceExtractor):
         status = status_info["status"]
 
         apply_links = PageExtractor.extract_apply_links(soup, base_url=url)
-        direct_apply = apply_links[0] if apply_links else (url if status == "VERIFIED OPEN" else None)
+        direct_apply = apply_links[0] if apply_links else None
 
         return {
             "job_title": job_title,

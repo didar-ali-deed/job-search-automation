@@ -67,6 +67,7 @@ def test_ashby_extractor_open_application():
     <html>
       <body>
         <h1>Machine Learning Engineer</h1>
+        <div data-testid="company-name">Deepmind Labs</div>
         <div class="metadata">Remote, Pakistan</div>
         <form action="/api/apply">
           <input type="text" name="name" />
@@ -80,3 +81,22 @@ def test_ashby_extractor_open_application():
     assert res["job_title"] == "Machine Learning Engineer"
     assert res["company"] == "Deepmind Labs"
     assert res["vacancy_status"] == "VERIFIED OPEN"
+
+
+def test_extractors_never_invent_apply_urls_or_company_identity():
+    from app.sources.ashby import AshbyExtractor
+    from app.sources.career_pages import CareerPagesExtractor
+    from app.sources.lever import LeverExtractor
+
+    sparse = BeautifulSoup("<html><body><h1>Data Analyst</h1></body></html>", "html.parser")
+    lever = LeverExtractor.extract_details(sparse, "https://jobs.lever.co/acme/123")
+    ashby = AshbyExtractor.extract_details(sparse, "https://jobs.ashbyhq.com/acme/123")
+    generic = CareerPagesExtractor.extract_details(sparse, "https://careers.example.com/jobs/123")
+
+    assert lever["direct_apply_url"] is None
+    assert lever["company"] == ""
+    assert ashby["direct_apply_url"] is None
+    assert ashby["company"] == ""
+    assert generic["direct_apply_url"] is None
+    assert generic["company"] == ""
+    assert generic["location"] == "Unspecified"

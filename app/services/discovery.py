@@ -140,9 +140,18 @@ class DiscoveryEngine:
                     verification_res = await self.verification_svc.verify_url(url)
                     extracted = verification_res.get("extracted_details", {})
                     
-                    job_name = extracted.get("job_title") or cand["title"]
-                    company = extracted.get("company") or "Direct Employer"
-                    location = extracted.get("location") or "Pakistan"
+                    job_name = (extracted.get("job_title") or "").strip()
+                    company = (extracted.get("company") or "").strip()
+                    location = (extracted.get("location") or "Unspecified").strip()
+
+                    # Search result snippets and URL slugs are not enough to establish
+                    # that a page is a real, identifiable job posting.
+                    if not job_name or not company:
+                        logger.info("Skipping posting without an extracted title and company: %s", url)
+                        continue
+                    if verification_res["vacancy_status"] in {"CLOSED", "EXPIRED"}:
+                        logger.info("Skipping closed posting: %s", url)
+                        continue
 
                     # Step 2: Parse country, work mode, and eligibility
                     combined_text = f"{job_name} {company} {cand.get('snippet', '')} {extracted.get('description', '')}"
@@ -155,9 +164,11 @@ class DiscoveryEngine:
 
                     # Visa sponsorship detection for overseas
                     visa_status = JobParser.detect_visa_sponsorship(combined_text)
+                    if mode == MODE_OVERSEAS and visa_status in {"Not mentioned", "Not offered"}:
+                        continue
 
                     # Step 4: Generate canonical fingerprint & check duplicate
-                    fingerprint = DeduplicationService.generate_fingerprint(job_name, company, location, url)
+                    fingerprint = DeduplicationService.generate_fingerprint(job_name, company, resolved_location, url)
                     existing_job = self.db.query(Job).filter(Job.fingerprint == fingerprint).first()
 
                     status_label = verification_res["vacancy_status"]
@@ -257,7 +268,7 @@ class DiscoveryEngine:
             return JobParser.check_pakistan_remote_eligibility(text)
 
         elif mode == MODE_OVERSEAS:
-            return country.lower() != "pakistan"
+            return country.lower() not in {"pakistan", "unknown", "overseas"}
 
         elif mode == MODE_PAKISTAN_ONSITE:
             if country.lower() != "pakistan":

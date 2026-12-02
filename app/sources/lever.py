@@ -27,11 +27,6 @@ class LeverExtractor(BaseSourceExtractor):
         if comp_img and comp_img.find("img") and comp_img.find("img").get("alt"):
             company = comp_img.find("img")["alt"].replace("logo", "").strip()
         
-        if not company:
-            # e.g. jobs.lever.co/company_name/uuid
-            match = re.search(r"jobs\.lever\.co/([^/]+)", url)
-            if match:
-                company = match.group(1).replace("-", " ").title()
 
         # 3. Location and Work Mode
         loc_el = soup.find("div", class_="location") or soup.find("span", class_="sort-by-location")
@@ -47,7 +42,6 @@ class LeverExtractor(BaseSourceExtractor):
             apply_url = None
         else:
             # Lever job URLs usually have /apply
-            clean_url = url.split("?")[0].rstrip("/")
             apply_btn = soup.find("a", class_="postings-btn") or soup.find("a", href=re.compile(r"/apply"))
             
             if "/apply" in url or soup.find("form", id="application-form"):
@@ -57,8 +51,8 @@ class LeverExtractor(BaseSourceExtractor):
                 status = "APPLICATION PAGE AVAILABLE"
                 apply_url = urljoin(url, apply_btn["href"])
             else:
-                apply_url = f"{clean_url}/apply"
-                status = "APPLICATION PAGE AVAILABLE"
+                apply_url = None
+                status = "STATUS UNCERTAIN"
 
         return {
             "job_title": title,
