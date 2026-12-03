@@ -16,7 +16,7 @@ scheduler = AsyncIOScheduler(timezone=SCHEDULE_TIMEZONE)
 
 
 async def run_daily_job_search():
-    """Daily automated job search job."""
+    """Run all active saved search configurations, for explicit/manual use."""
     from app.services.discovery import DiscoveryEngine
     db = SessionLocal()
     try:
@@ -89,14 +89,90 @@ async def run_vacancy_reverification():
         db.close()
 
 
-def start_scheduler():
-    """Starts APScheduler with daily 8:00 PM PKT trigger and periodic re-verification."""
+async def run_scheduled_config(config_id: int):
+    """Execute one saved alert according to its own schedule."""
+    from app.services.discovery import DiscoveryEngine
+
+    db = SessionLocal()
+    try:
+        config = db.query(ScheduledConfig).filter(
+            ScheduledConfig.id == config_id,
+            ScheduledConfig.is_active.is_(True),
+        ).first()
+        if config is None:
+            return
+        titles = [title.strip() for title in config.job_titles.split(",") if title.strip()]
+        if not titles:
+            logger.warning("Saved alert %s has no job titles", config_id)
+            return
+        task_id = f"alert-{config_id}-{uuid.uuid4().hex[:8]}"
+        await DiscoveryEngine(db).execute_search(task_id, titles, config.mode, max_results_per_title=15)
+        config.last_run_at = datetime.utcnow()
+        db.commit()
+        from app.services.notifications import send_daily_digest
+        await send_daily_digest(db)
+    except Exception:
+        db.rollback()
+        logger.exception("Saved alert %s failed", config_id)
+    finally:
+        db.close()
+
+
+def refresh_schedule(config_id: int) -> None:
+    """Add, update, or remove one APScheduler job after alert changes."""
     if not scheduler.running:
-        # 8:00 PM PKT daily
+        return
+    db = SessionLocal()
+    job_id = f"saved-search-{config_id}"
+    try:
+        config = db.query(ScheduledConfig).filter(ScheduledConfig.id == config_id).first()
+        if config is None or not config.is_active:
+            if scheduler.get_job(job_id):
+                scheduler.remove_job(job_id)
+            return
         scheduler.add_job(
-            run_daily_job_search,
+            run_scheduled_config,
+            CronTrigger(hour=config.cron_hour, minute=config.cron_minute, timezone=SCHEDULE_TIMEZONE),
+            args=[config_id],
+            id=job_id,
+            replace_existing=True,
+            max_instances=1,
+            coalesce=True,
+        )
+    finally:
+        db.close()
+
+
+def _load_saved_schedules() -> None:
+    db = SessionLocal()
+    try:
+        config_ids = [row[0] for row in db.query(ScheduledConfig.id).filter(ScheduledConfig.is_active.is_(True)).all()]
+    finally:
+        db.close()
+    for config_id in config_ids:
+        refresh_schedule(config_id)
+
+
+async def _send_daily_digest() -> None:
+    from app.services.notifications import send_daily_digest
+
+    db = SessionLocal()
+    try:
+        await send_daily_digest(db)
+    except Exception:
+        logger.exception("Daily digest delivery failed")
+    finally:
+        db.close()
+
+
+def start_scheduler():
+    """Start saved alert schedules, a daily digest, and vacancy re-verification."""
+    if not scheduler.running:
+        # Keep digest delivery independent from saved search alert schedules.
+        scheduler.add_job(
+            _send_daily_digest,
             CronTrigger(hour=SCHEDULE_HOUR, minute=SCHEDULE_MINUTE, timezone=SCHEDULE_TIMEZONE),
-            id="daily_job_search",
+            id="daily_digest",
             replace_existing=True,
             max_instances=1,
             coalesce=True,
@@ -111,7 +187,8 @@ def start_scheduler():
             coalesce=True,
         )
         scheduler.start()
-        logger.info(f"APScheduler started. Daily search scheduled at {SCHEDULE_HOUR}:{SCHEDULE_MINUTE:02d} {SCHEDULE_TIMEZONE}")
+        _load_saved_schedules()
+        logger.info("APScheduler started. Daily digest scheduled at %02d:%02d %s", SCHEDULE_HOUR, SCHEDULE_MINUTE, SCHEDULE_TIMEZONE)
 
 
 def stop_scheduler():

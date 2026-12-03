@@ -58,6 +58,8 @@ def init_db():
     if "search_tasks" in inspector.get_table_names():
         existing_task_columns = {column["name"] for column in inspector.get_columns("search_tasks")}
         with engine.begin() as connection:
+            if "query_text" not in existing_task_columns:
+                connection.execute(text("ALTER TABLE search_tasks ADD COLUMN query_text TEXT"))
             if "filters_json" not in existing_task_columns:
                 connection.execute(text("ALTER TABLE search_tasks ADD COLUMN filters_json TEXT"))
             if "ai_used" not in existing_task_columns:

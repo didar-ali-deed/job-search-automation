@@ -31,6 +31,7 @@ def get_jobs(
     required_skills: Optional[List[str]] = Query(default=None),
     company: Optional[str] = None,
     active_only: bool = False,
+    bookmarked_only: bool = False,
     sort_by: str = Query(default="relevance", pattern="^(relevance|date|title|company)$"),
     sort_order: str = Query(default="desc", pattern="^(asc|desc)$"),
     limit: int = Query(default=50, ge=1, le=200),
@@ -45,6 +46,8 @@ def get_jobs(
     query = db.query(Job)
     if unseen_only:
         query = query.filter(Job.last_shown_at.is_(None))
+    if bookmarked_only:
+        query = query.filter(Job.is_bookmarked.is_(True))
 
     if mode:
         query = query.filter(Job.search_task.has(SearchTask.mode == mode))

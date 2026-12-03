@@ -240,6 +240,25 @@ def test_fastapi_endpoints(monkeypatch):
     assert natural_data["job_titles"] == ["Python Developer"]
     assert natural_data["interpreted_filters"]["work_mode"] == "Remote"
     assert natural_data["ai_used"] is False
+    history = client.get("/api/search/history?limit=10")
+    assert history.status_code == 200
+    assert any(item["query"] == "Find junior remote Python Developer in Lahore" for item in history.json())
+
+    alert = client.post("/api/schedules", json={
+        "job_titles": ["Data Analyst", "Python Developer"], "mode": "remote_pakistan",
+        "cron_hour": 8, "cron_minute": 30, "is_active": True,
+    })
+    assert alert.status_code == 201
+    alert_id = alert.json()["id"]
+    assert alert.json()["job_titles"] == ["Data Analyst", "Python Developer"]
+    assert client.get("/api/schedules").json()[0]["id"] == alert_id
+    update_alert = client.put(f"/api/schedules/{alert_id}", json={
+        "job_titles": ["Data Engineer"], "mode": "pakistan_all",
+        "cron_hour": 9, "cron_minute": 0, "is_active": False,
+    })
+    assert update_alert.status_code == 200
+    assert update_alert.json()["is_active"] is False
+    assert client.delete(f"/api/schedules/{alert_id}").status_code == 204
 
     # 4. Search status endpoint
     res_task = client.get(f"/api/search/{task_id}")

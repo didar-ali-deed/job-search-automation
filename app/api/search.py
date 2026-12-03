@@ -38,6 +38,7 @@ def _task_response(task: SearchTask, job_titles: List[str] | None = None) -> Sea
         total_found=task.total_found,
         verified_open_count=task.verified_open_count,
         error_message=task.error_message,
+        query=task.query_text,
         interpreted_filters=filters,
         ai_used=bool(task.ai_used),
         created_at=task.created_at,
@@ -89,6 +90,19 @@ async def interpret_search_query(req: QueryInterpretationRequest):
     return await interpret_query(req.query)
 
 
+@router.get("/history", response_model=List[SearchTaskResponse])
+def get_search_history(
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db),
+) -> List[SearchTaskResponse]:
+    """Return recent local search requests and their saved interpreted filters."""
+    if not 1 <= limit <= 100 or offset < 0:
+        raise HTTPException(status_code=422, detail="limit must be 1–100 and offset cannot be negative")
+    tasks = db.query(SearchTask).order_by(SearchTask.created_at.desc()).offset(offset).limit(limit).all()
+    return [_task_response(task) for task in tasks]
+
+
 @router.post("", response_model=SearchTaskResponse)
 async def start_search(
     req: SearchRequest,
@@ -116,6 +130,7 @@ async def start_search(
         status="PENDING",
         total_found=0,
         verified_open_count=0,
+        query_text=req.query,
         filters_json=json.dumps(interpreted["filters"], sort_keys=True),
         ai_used=interpreted["ai_used"],
     )

@@ -29,6 +29,7 @@ class SearchTaskResponse(BaseModel):
     total_found: int
     verified_open_count: int
     error_message: Optional[str] = None
+    query: Optional[str] = None
     interpreted_filters: Dict[str, Any] = Field(default_factory=dict)
     ai_used: bool = False
     created_at: datetime
@@ -135,8 +136,17 @@ class StatisticsResponse(BaseModel):
 
 
 class ScheduleConfigRequest(BaseModel):
-    job_titles: List[str]
-    mode: str = "pakistan_all"
-    cron_hour: int = 20
-    cron_minute: int = 0
+    job_titles: List[str] = Field(..., min_length=1, max_length=10)
+    mode: str = Field(default="pakistan_all", pattern="^(pakistan_all|remote_pakistan|overseas|pakistan_onsite)$")
+    cron_hour: int = Field(default=20, ge=0, le=23)
+    cron_minute: int = Field(default=0, ge=0, le=59)
     is_active: bool = True
+
+
+class ScheduleConfigResponse(BaseModel):
+    id: int
+    job_titles: List[str]
+    mode: str
+    cron_hour: int
+    cron_minute: int
+    is_active: bool

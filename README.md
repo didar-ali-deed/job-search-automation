@@ -138,3 +138,33 @@ python run.py --server
 python -m pytest tests/ -v
 ```
 All unit tests and integration tests run offline using mock DOM fixtures and local SQLite databases.
+
+## Dashboard search and filters
+
+Start the dashboard with `python run.py --server` and open `http://127.0.0.1:8000`.
+Enter a title or a natural-language request, then refine results by location, city,
+work arrangement, experience, employment type, salary and currency, posting date,
+skills, company, and vacancy status. Filters combine with one another. Salary filters
+require a currency because amounts in different currencies are not comparable. Posting
+date filters use verified `datePosted` metadata when a source provides it; unknown dates
+are excluded when a date range is selected.
+
+Search, saved-job, tracking, history, and alert APIs are available under `/api/search`,
+`/api/jobs`, and `/api/schedules`. Saved alerts run at their configured Pakistan time.
+Telegram digests are optional and require `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
+
+## Optional local AI query interpretation
+
+By default, query interpretation uses a deterministic offline parser. To use a local
+Ollama-compatible model, install Ollama separately, download a model such as
+`llama3.2:3b`, then set these values in `.env`:
+
+```dotenv
+LOCAL_LLM_URL=http://127.0.0.1:11434/api/generate
+LOCAL_LLM_MODEL=llama3.2:3b
+LOCAL_LLM_TIMEOUT_SECONDS=8
+```
+
+The model only interprets query intent. Search results still come from employer and ATS
+pages, and explicit filters are validated and enforced by the API. If the local model is
+unavailable or returns invalid output, the offline parser is used automatically.

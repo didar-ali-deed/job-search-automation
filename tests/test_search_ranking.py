@@ -38,7 +38,7 @@ def test_job_parser_extracts_search_filter_metadata():
     assert JobParser.extract_required_skills(text) == ["python", "sql"]
 
 
-def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
+def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path, monkeypatch):
     db_path = tmp_path / "search-results.sqlite3"
     engine = create_database_engine(f"sqlite:///{db_path.as_posix()}")
     Base.metadata.create_all(engine)
@@ -77,6 +77,7 @@ def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
                 original_vacancy_url="https://example.test/a", search_task_id="remote-task",
                 relevance_score=60, vacancy_status="VERIFIED OPEN",
                 score_breakdown='{"target_title_match": true, "role_matches": ["data analyst"]}',
+                is_bookmarked=True,
                 experience_level="Mid", employment_type="Full-time", salary_min=80000,
                 salary_max=120000, salary_currency="PKR", publication_date="2026-01-01",
                 required_skills='["python", "sql"]',
@@ -109,6 +110,38 @@ def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
         })
         assert combined.status_code == 200
         assert [job["company"] for job in combined.json()] == ["Remote A"]
+
+        saved = client.get("/api/jobs", params={"bookmarked_only": "true", "mode": "remote_pakistan"})
+        assert [job["company"] for job in saved.json()] == ["Remote A"]
+
+        job_id = response.json()[0]["id"]
+        detail = client.get(f"/api/jobs/{job_id}")
+        assert detail.status_code == 200
+        assert detail.json()["job_title"] == "A Analyst"
+        tracking = client.patch(f"/api/jobs/{job_id}/tracking", json={"tracking_status": "applied"})
+        assert tracking.status_code == 200
+        assert tracking.json()["tracking_status"] == "applied"
+        assert client.post(f"/api/jobs/{job_id}/shown").status_code == 200
+        assert client.post(f"/api/jobs/{job_id}/bookmark").json()["is_bookmarked"] is False
+
+        class FakeVerificationService:
+            async def verify_url(self, url):
+                from datetime import datetime
+                return {
+                    "vacancy_status": "APPLICATION PAGE AVAILABLE",
+                    "direct_apply_url": url,
+                    "verification_notes": "Smoke test response",
+                    "verified_at": datetime.utcnow(),
+                    "http_status": 200,
+                }
+
+            async def close(self):
+                return None
+
+        monkeypatch.setattr("app.api.jobs.VerificationService", FakeVerificationService)
+        verified = client.post(f"/api/jobs/{job_id}/verify")
+        assert verified.status_code == 200
+        assert verified.json()["vacancy_status"] == "APPLICATION PAGE AVAILABLE"
 
         missing_currency = client.get("/api/jobs", params={"minimum_salary": 50000})
         assert missing_currency.status_code == 422

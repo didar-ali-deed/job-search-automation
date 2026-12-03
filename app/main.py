@@ -10,7 +10,7 @@ from sqlalchemy import func
 from app.database import init_db, get_db
 from app.models import Job, SearchTask
 from app.schemas import StatisticsResponse
-from app.api import search, jobs
+from app.api import search, jobs, schedules
 from app.scheduler import start_scheduler, stop_scheduler
 from app.browser.browser_manager import BrowserManager
 
@@ -43,6 +43,7 @@ app = FastAPI(
 # Register API Routers
 app.include_router(search.router)
 app.include_router(jobs.router)
+app.include_router(schedules.router)
 
 @app.get("/api/health")
 def health_check():

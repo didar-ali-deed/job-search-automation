@@ -3,8 +3,8 @@ import asyncio
 from datetime import datetime, timedelta
 
 from app.database import Base, create_database_engine, create_session_factory
-from app.models import Job, VerificationLog
-from app.scheduler import run_vacancy_reverification
+from app.models import Job, ScheduledConfig, VerificationLog
+from app.scheduler import refresh_schedule, run_vacancy_reverification
 
 
 def test_reverification_selects_oldest_due_jobs_and_records_each_attempt(monkeypatch):
@@ -48,4 +48,49 @@ def test_reverification_selects_oldest_due_jobs_and_records_each_attempt(monkeyp
         assert db.query(Job).filter(Job.last_verified_at == old_time).count() == 0
     finally:
         db.close()
+        engine.dispose()
+
+
+def test_saved_alert_refresh_registers_and_removes_its_cron_job(monkeypatch, tmp_path):
+    db_path = tmp_path / "saved-alerts.sqlite3"
+    engine = create_database_engine(f"sqlite:///{db_path.as_posix()}")
+    Base.metadata.create_all(engine)
+    session_factory = create_session_factory(engine)
+    db = session_factory()
+    config = ScheduledConfig(job_titles="Data Analyst", mode="pakistan_all", cron_hour=8, cron_minute=30)
+    db.add(config)
+    db.commit()
+    config_id = config.id
+    db.close()
+
+    class FakeScheduler:
+        running = True
+
+        def __init__(self):
+            self.jobs = {}
+
+        def add_job(self, function, trigger, args, id, **kwargs):
+            self.jobs[id] = {"function": function, "trigger": trigger, "args": args}
+
+        def get_job(self, job_id):
+            return self.jobs.get(job_id)
+
+        def remove_job(self, job_id):
+            self.jobs.pop(job_id, None)
+
+    fake_scheduler = FakeScheduler()
+    monkeypatch.setattr("app.scheduler.scheduler", fake_scheduler)
+    monkeypatch.setattr("app.scheduler.SessionLocal", session_factory)
+    try:
+        refresh_schedule(config_id)
+        job_id = f"saved-search-{config_id}"
+        assert fake_scheduler.jobs[job_id]["args"] == [config_id]
+
+        db = session_factory()
+        db.query(ScheduledConfig).filter(ScheduledConfig.id == config_id).update({"is_active": False})
+        db.commit()
+        db.close()
+        refresh_schedule(config_id)
+        assert job_id not in fake_scheduler.jobs
+    finally:
         engine.dispose()

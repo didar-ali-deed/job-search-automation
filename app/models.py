@@ -17,6 +17,7 @@ class SearchTask(Base):
     total_found = Column(Integer, default=0)
     verified_open_count = Column(Integer, default=0)
     error_message = Column(Text, nullable=True)
+    query_text = Column(Text, nullable=True)
     filters_json = Column(Text, nullable=True)
     ai_used = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
