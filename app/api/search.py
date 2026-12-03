@@ -1,5 +1,7 @@
 """Search API Router for triggering searches and monitoring status."""
 import uuid
+import logging
+from datetime import datetime
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
@@ -11,6 +13,7 @@ from app.models import SearchTask
 from app.services.discovery import DiscoveryEngine
 
 router = APIRouter(prefix="/api/search", tags=["Search"])
+logger = logging.getLogger(__name__)
 
 
 async def background_search_runner(task_id: str, job_titles: List[str], mode: str, max_results: int):
@@ -24,6 +27,15 @@ async def background_search_runner(task_id: str, job_titles: List[str], mode: st
             mode=mode,
             max_results_per_title=max_results
         )
+    except Exception as exc:
+        logger.exception("Background search %s failed unexpectedly", task_id)
+        db.rollback()
+        task = db.query(SearchTask).filter(SearchTask.id == task_id).first()
+        if task is not None:
+            task.status = "FAILED"
+            task.error_message = str(exc)[:2000]
+            task.completed_at = datetime.utcnow()
+            db.commit()
     finally:
         db.close()
 
@@ -68,9 +80,14 @@ def start_search(
         total_found=0,
         verified_open_count=0
     )
-    db.add(task)
-    db.commit()
-    db.refresh(task)
+    try:
+        db.add(task)
+        db.commit()
+        db.refresh(task)
+    except Exception:
+        db.rollback()
+        logger.exception("Could not persist search task")
+        raise HTTPException(status_code=500, detail="Could not create search task")
 
     background_tasks.add_task(
         background_search_runner,

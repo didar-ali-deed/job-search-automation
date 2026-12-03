@@ -235,15 +235,25 @@ class DiscoveryEngine:
             self.db.commit()
 
         except Exception as e:
-            logger.exception(f"Search task {task_id} failed: {e}")
-            task.status = "FAILED"
-            task.error_message = str(e)
-            task.completed_at = datetime.utcnow()
-            self.db.commit()
+            logger.exception("Search task %s failed", task_id)
+            self.db.rollback()
+            failed_task = self.db.query(SearchTask).filter(SearchTask.id == task_id).first()
+            if failed_task is not None:
+                failed_task.status = "FAILED"
+                failed_task.error_message = str(e)[:2000]
+                failed_task.completed_at = datetime.utcnow()
+                try:
+                    self.db.commit()
+                except Exception:
+                    self.db.rollback()
+                    logger.exception("Could not persist failure state for search task %s", task_id)
         finally:
-            await self.close()
+            try:
+                await self.close()
+            except Exception:
+                logger.exception("Could not close search resources for task %s", task_id)
 
-        return task
+        return self.db.query(SearchTask).filter(SearchTask.id == task_id).first() or task
 
     def generate_queries_for_title(self, title: str, mode: str) -> List[str]:
         return self.generate_search_queries(title, mode)

@@ -1,12 +1,13 @@
 """Scheduler module using APScheduler for local, zero-cost automated job searches and re-verification."""
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
+from sqlalchemy import or_
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from app.config import SCHEDULE_TIMEZONE, SCHEDULE_HOUR, SCHEDULE_MINUTE
 from app.database import SessionLocal
-from app.models import ScheduledConfig, Job
+from app.models import ScheduledConfig, Job, VerificationLog
 from app.services.verification import VerificationService
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ async def run_daily_job_search():
     from app.services.discovery import DiscoveryEngine
     db = SessionLocal()
     try:
-        active_configs = db.query(ScheduledConfig).filter(ScheduledConfig.is_active == True).all()
+        active_configs = db.query(ScheduledConfig).filter(ScheduledConfig.is_active.is_(True)).all()
         if not active_configs:
             logger.info("No active scheduled search configurations found.")
 
@@ -51,24 +52,40 @@ async def run_daily_job_search():
 async def run_vacancy_reverification():
     """Periodic re-verification of discovered open vacancies to catch closures/expirations."""
     db = SessionLocal()
-    verif_svc = VerificationService()
+    cutoff = datetime.utcnow() - timedelta(hours=24)
     try:
-        # Check vacancies that haven't been verified in the last 24 hours
         active_jobs = db.query(Job).filter(
-            Job.vacancy_status.in_(["VERIFIED OPEN", "APPLICATION PAGE AVAILABLE", "STATUS UNCERTAIN"])
-        ).limit(20).all()
+            Job.vacancy_status.in_(["VERIFIED OPEN", "APPLICATION PAGE AVAILABLE", "STATUS UNCERTAIN"]),
+            or_(Job.last_verified_at.is_(None), Job.last_verified_at <= cutoff),
+        ).order_by(Job.last_verified_at.asc().nullsfirst(), Job.id.asc()).limit(20).all()
 
         for job in active_jobs:
+            verif_svc = VerificationService()
             target_url = job.direct_apply_url or job.original_vacancy_url
-            res = await verif_svc.verify_url(target_url)
-            job.vacancy_status = res["vacancy_status"]
-            job.last_verified_at = datetime.utcnow()
-            job.verification_notes = res.get("verification_notes")
-            db.commit()
-    except Exception as e:
-        logger.error(f"Reverification job failed: {e}")
+            try:
+                res = await verif_svc.verify_url(target_url)
+                job.vacancy_status = res["vacancy_status"]
+                job.last_verified_at = res.get("verified_at") or datetime.utcnow()
+                job.verification_notes = res.get("verification_notes")
+                if res.get("direct_apply_url"):
+                    job.direct_apply_url = res["direct_apply_url"]
+                db.add(VerificationLog(
+                    job_id=job.id,
+                    checked_url=target_url,
+                    http_status=res.get("http_status"),
+                    status_result=job.vacancy_status,
+                    reason=job.verification_notes,
+                ))
+                db.commit()
+            except Exception:
+                db.rollback()
+                logger.exception("Could not reverify job %s", job.id)
+            finally:
+                await verif_svc.close()
+    except Exception:
+        db.rollback()
+        logger.exception("Vacancy reverification batch failed")
     finally:
-        await verif_svc.close()
         db.close()
 
 
@@ -81,6 +98,8 @@ def start_scheduler():
             CronTrigger(hour=SCHEDULE_HOUR, minute=SCHEDULE_MINUTE, timezone=SCHEDULE_TIMEZONE),
             id="daily_job_search",
             replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
         # Every 6 hours re-verify status
         scheduler.add_job(
@@ -88,6 +107,8 @@ def start_scheduler():
             CronTrigger(minute=0, hour="*/6", timezone=SCHEDULE_TIMEZONE),
             id="vacancy_reverification",
             replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
         scheduler.start()
         logger.info(f"APScheduler started. Daily search scheduled at {SCHEDULE_HOUR}:{SCHEDULE_MINUTE:02d} {SCHEDULE_TIMEZONE}")

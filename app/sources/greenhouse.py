@@ -42,7 +42,7 @@ class GreenhouseExtractor(BaseSourceExtractor):
             form = soup.find("form", id="application_form") or soup.find("form")
             if form:
                 status = "VERIFIED OPEN"
-                apply_url = url.split("#", 1)[0]
+                apply_url = f"{url.split('#', 1)[0]}#app"
             else:
                 apply_link = soup.find("a", href=re.compile(r"apply", re.I))
                 if apply_link:
