@@ -204,6 +204,12 @@ def test_fastapi_endpoints(monkeypatch):
     assert res_health.status_code == 200
     assert res_health.json()["status"] == "healthy"
 
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert "Find your next role" in dashboard.text
+    assert "filter-work" in dashboard.text
+    assert "handleSearch" not in dashboard.text
+
     # 2. Search options (4 search modes)
     res_opt = client.get("/api/search/options")
     assert res_opt.status_code == 200
