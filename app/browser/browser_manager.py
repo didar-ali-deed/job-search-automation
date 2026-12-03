@@ -4,8 +4,10 @@ Provides lightweight Chromium instances, isolated contexts, stealth headers, and
 import asyncio
 import logging
 from typing import Optional
+from urllib.parse import urlparse
 from playwright.async_api import async_playwright, Browser, BrowserContext, Page, Playwright
 from app.config import BROWSER_HEADLESS, BROWSER_TIMEOUT_MS
+from app.services.http_client import _validate_public_http_url
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,20 @@ class BrowserManager:
             timezone_id="Asia/Karachi",
         )
         page = await context.new_page()
+        async def guard_private_network(route) -> None:
+            request_url = route.request.url
+            if urlparse(request_url).scheme not in {"http", "https"}:
+                await route.continue_()
+                return
+            try:
+                _validate_public_http_url(request_url)
+            except ValueError:
+                logger.warning("Blocked browser request to unsafe URL: %s", request_url)
+                await route.abort()
+                return
+            await route.continue_()
+
+        await page.route("**/*", guard_private_network)
         page.set_default_timeout(BROWSER_TIMEOUT_MS)
         return page
 
@@ -67,6 +83,7 @@ class BrowserManager:
         """Renders page via Chromium and returns rendered HTML."""
         page: Optional[Page] = None
         try:
+            _validate_public_http_url(url)
             page = await self.new_page()
             # Wait until DOM content is loaded
             await page.goto(url, wait_until="domcontentloaded", timeout=BROWSER_TIMEOUT_MS)

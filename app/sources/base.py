@@ -23,6 +23,6 @@ class BaseSourceExtractor(ABC):
     @staticmethod
     def extract_domain(url: str) -> str:
         try:
-            return urlparse(url).netloc.lower()
+            return (urlparse(url).hostname or "").lower()
         except Exception:
             return ""

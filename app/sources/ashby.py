@@ -11,7 +11,7 @@ class AshbyExtractor(BaseSourceExtractor):
     @classmethod
     def can_handle(cls, url: str) -> bool:
         domain = cls.extract_domain(url)
-        return "ashbyhq.com" in domain
+        return domain == "ashbyhq.com" or domain.endswith(".ashbyhq.com")
 
     @classmethod
     def extract_details(cls, soup: BeautifulSoup, url: str, page_text: str = "") -> Dict[str, Any]:
@@ -41,12 +41,17 @@ class AshbyExtractor(BaseSourceExtractor):
         else:
             form = soup.find("form")
             apply_btn = soup.find("a", href=re.compile(r"apply", re.I)) or soup.find("button")
-            if form or "/application" in url:
+            applicant_field = form and form.find("input", attrs={"name": re.compile(r"email|first|resume|applicant", re.I)})
+            submit_button = form and form.find(["button", "input"], attrs={"type": "submit"})
+            if form and (form.find("input", {"type": "file"}) or (applicant_field and submit_button)):
                 status = "VERIFIED OPEN"
                 apply_url = url
             elif apply_btn and apply_btn.name == "a" and apply_btn.get("href"):
                 status = "APPLICATION PAGE AVAILABLE"
                 apply_url = urljoin(url, apply_btn["href"])
+            elif "/application" in url:
+                status = "APPLICATION PAGE AVAILABLE"
+                apply_url = url
             else:
                 status = "STATUS UNCERTAIN"
                 apply_url = None

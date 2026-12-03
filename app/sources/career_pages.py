@@ -18,20 +18,21 @@ class CareerPagesExtractor(BaseSourceExtractor):
     def extract_details(cls, soup: BeautifulSoup, url: str, page_text: str = "") -> Dict[str, Any]:
         text = page_text or soup.get_text(separator=" ", strip=True)
         domain = cls.extract_domain(url)
+        structured = PageExtractor.extract_structured_job_posting(soup)
 
         # 1. Job title and company extraction
         title_company = PageExtractor.extract_title_and_company(soup)
-        job_title = title_company["job_title"] or ""
-        company = title_company["company"] or ""
+        job_title = structured.get("job_title") or title_company["job_title"] or ""
+        company = structured.get("company") or title_company["company"] or ""
 
         # 2. Location
-        location = "Unspecified"
+        location = structured.get("location") or "Unspecified"
         # Search for location clues in text or elements
         loc_patterns = [
             r"location[:\s]+([A-Za-z\s,]+)",
             r"(?:based in|located in|office in)\s+([A-Za-z\s,]+)",
         ]
-        for pat in loc_patterns:
+        for pat in (loc_patterns if location == "Unspecified" else ()):
             m = re.search(pat, text, re.I)
             if m:
                 cand = m.group(1).strip()[:40]
@@ -55,5 +56,6 @@ class CareerPagesExtractor(BaseSourceExtractor):
             "vacancy_status": status,
             "source_domain": domain,
             "description": text[:800],
-            "verification_notes": status_info["reason"]
+            "verification_notes": status_info["reason"],
+            **{key: value for key, value in structured.items() if value is not None},
         }

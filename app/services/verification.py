@@ -5,11 +5,14 @@ from typing import Any, Dict
 import httpx
 from bs4 import BeautifulSoup
 from app.browser.browser_manager import BrowserManager
+from app.browser.page_extractor import PageExtractor
 from app.sources.registry import get_source_extractor
 from app.services.http_client import (
     HOST_POLICY,
     RobotsDeniedError,
     RobotsUnavailableError,
+    UnsafeUrlError,
+    _validate_public_http_url,
     get_with_retries,
 )
 
@@ -44,6 +47,7 @@ class VerificationService:
         http_status = None
 
         try:
+            _validate_public_http_url(target_url)
             resp = await get_with_retries(self.client, target_url)
             http_status = resp.status_code
             final_url = str(resp.url)
@@ -58,7 +62,7 @@ class VerificationService:
                     "verification_notes": f"Vacancy link returned HTTP {resp.status_code} (Not Found / Gone)",
                     "verified_at": datetime.utcnow()
                 }
-        except (RobotsDeniedError, RobotsUnavailableError) as e:
+        except (RobotsDeniedError, RobotsUnavailableError, UnsafeUrlError) as e:
             return {
                 "vacancy_status": "STATUS UNCERTAIN",
                 "http_status": None,
@@ -95,6 +99,10 @@ class VerificationService:
         extractor = get_source_extractor(final_url)
 
         details = extractor.extract_details(soup, final_url, page_text=page_text)
+        structured_details = PageExtractor.extract_structured_job_posting(soup)
+        for key, value in structured_details.items():
+            if value is not None and not details.get(key):
+                details[key] = value
 
         status = details.get("vacancy_status", "STATUS UNCERTAIN")
         apply_url = details.get("direct_apply_url")

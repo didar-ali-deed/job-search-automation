@@ -11,7 +11,7 @@ class LeverExtractor(BaseSourceExtractor):
     @classmethod
     def can_handle(cls, url: str) -> bool:
         domain = cls.extract_domain(url)
-        return "jobs.lever.co" in domain or "lever.co" in domain
+        return domain == "lever.co" or domain.endswith(".lever.co")
 
     @classmethod
     def extract_details(cls, soup: BeautifulSoup, url: str, page_text: str = "") -> Dict[str, Any]:
@@ -44,12 +44,20 @@ class LeverExtractor(BaseSourceExtractor):
             # Lever job URLs usually have /apply
             apply_btn = soup.find("a", class_="postings-btn") or soup.find("a", href=re.compile(r"/apply"))
             
-            if "/apply" in url or soup.find("form", id="application-form"):
+            form = soup.find("form", id="application-form")
+            applicant_form = form and (
+                form.find("input", {"type": "file"})
+                or form.find("input", attrs={"name": re.compile(r"email|first|resume", re.I)})
+            )
+            if applicant_form:
                 status = "VERIFIED OPEN"
                 apply_url = url
             elif apply_btn and apply_btn.get("href"):
                 status = "APPLICATION PAGE AVAILABLE"
                 apply_url = urljoin(url, apply_btn["href"])
+            elif "/apply" in url:
+                status = "APPLICATION PAGE AVAILABLE"
+                apply_url = url
             else:
                 apply_url = None
                 status = "STATUS UNCERTAIN"

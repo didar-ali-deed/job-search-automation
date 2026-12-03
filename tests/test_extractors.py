@@ -73,7 +73,9 @@ def test_ashby_extractor_open_application():
         <div data-testid="company-name">Deepmind Labs</div>
         <div class="metadata">Remote, Pakistan</div>
         <form action="/api/apply">
-          <input type="text" name="name" />
+          <input type="email" name="email" />
+          <input type="text" name="first_name" />
+          <button type="submit">Submit Application</button>
         </form>
       </body>
     </html>
@@ -103,3 +105,31 @@ def test_extractors_never_invent_apply_urls_or_company_identity():
     assert generic["direct_apply_url"] is None
     assert generic["company"] == ""
     assert generic["location"] == "Unspecified"
+
+
+def test_newsletter_form_does_not_confirm_job_is_open():
+    soup = BeautifulSoup(
+        '<form><input type="email" name="email"><button type="submit">Subscribe</button></form>',
+        "html.parser",
+    )
+    assert PageExtractor.check_vacancy_status(soup)["status"] == "STATUS UNCERTAIN"
+
+
+def test_json_ld_job_posting_metadata_is_extracted():
+    html = '''
+    <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"JobPosting","title":"Data Engineer",
+     "datePosted":"2026-11-20","validThrough":"2026-12-31T23:59:00Z",
+     "employmentType":"FULL_TIME","hiringOrganization":{"name":"Example Corp"},
+     "jobLocation":{"address":{"addressLocality":"Lahore","addressCountry":"PK"}},
+     "baseSalary":{"currency":"PKR","value":{"minValue":80000,"maxValue":120000}},
+     "skills":"Python, SQL"}
+    </script>
+    '''
+    metadata = PageExtractor.extract_structured_job_posting(BeautifulSoup(html, "html.parser"))
+    assert metadata["job_title"] == "Data Engineer"
+    assert metadata["company"] == "Example Corp"
+    assert metadata["location"] == "Lahore, PK"
+    assert metadata["publication_date"] == "2026-11-20"
+    assert metadata["salary_min"] == 80000
+    assert metadata["salary_max"] == 120000

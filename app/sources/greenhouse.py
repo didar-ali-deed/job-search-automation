@@ -11,7 +11,7 @@ class GreenhouseExtractor(BaseSourceExtractor):
     @classmethod
     def can_handle(cls, url: str) -> bool:
         domain = cls.extract_domain(url)
-        return "greenhouse.io" in domain
+        return domain == "greenhouse.io" or domain.endswith(".greenhouse.io")
 
     @classmethod
     def extract_details(cls, soup: BeautifulSoup, url: str, page_text: str = "") -> Dict[str, Any]:
@@ -39,8 +39,8 @@ class GreenhouseExtractor(BaseSourceExtractor):
             apply_url = None
         else:
             # Greenhouse embeds application form directly or at #app
-            form = soup.find("form", id="application_form") or soup.find("form")
-            if form:
+            form = soup.find("form", id="application_form")
+            if form or soup.find("input", {"type": "file"}):
                 status = "VERIFIED OPEN"
                 apply_url = f"{url.split('#', 1)[0]}#app"
             else:

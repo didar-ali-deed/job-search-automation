@@ -1,8 +1,9 @@
 """Shared bounded retry behavior for transient HTTP failures."""
 import asyncio
+import ipaddress
 from time import monotonic
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -15,6 +16,25 @@ class RobotsDeniedError(RuntimeError):
 
 class RobotsUnavailableError(RuntimeError):
     """Raised when robots.txt cannot be checked safely."""
+
+
+class UnsafeUrlError(ValueError):
+    """Raised when a discovered or redirected link is not a safe public HTTP URL."""
+
+
+def _validate_public_http_url(url: str) -> None:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or not host or parsed.username or parsed.password:
+        raise UnsafeUrlError(f"Unsafe URL scheme or authority: {url}")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise UnsafeUrlError(f"Local host URLs are not allowed: {url}")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    if address is not None and not address.is_global:
+        raise UnsafeUrlError(f"Non-public IP URLs are not allowed: {url}")
 
 
 class HostPolicy:
@@ -71,8 +91,19 @@ async def get_with_retries(client: httpx.AsyncClient, url: str, **kwargs: Any) -
     last_error: Exception | None = None
     for attempt in range(3):
         try:
-            await HOST_POLICY.wait(client, url)
-            response = await client.get(url, **kwargs)
+            current_url = url
+            for redirect_count in range(6):
+                _validate_public_http_url(current_url)
+                await HOST_POLICY.wait(client, current_url)
+                response = await client.get(current_url, follow_redirects=False, **kwargs)
+                if response.status_code not in (301, 302, 303, 307, 308):
+                    break
+                redirect_to = response.headers.get("Location")
+                if not redirect_to:
+                    break
+                if redirect_count == 5:
+                    raise httpx.TooManyRedirects("Too many redirects", request=response.request)
+                current_url = urljoin(str(response.url), redirect_to)
             if response.status_code != 429 and response.status_code < 500:
                 return response
             last_error = httpx.HTTPStatusError(

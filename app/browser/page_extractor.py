@@ -1,5 +1,6 @@
 """HTML page extractor using BeautifulSoup4 for clean, high-speed DOM parsing."""
 import re
+import json
 from typing import Dict, Any, List, Optional
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
@@ -44,6 +45,77 @@ class PageExtractor:
     ]
 
     @staticmethod
+    def extract_structured_job_posting(soup: BeautifulSoup) -> Dict[str, Any]:
+        """Read standards-based JobPosting JSON-LD when an employer publishes it."""
+        documents = []
+        for script in soup.find_all("script", type="application/ld+json"):
+            try:
+                documents.append(json.loads(script.string or script.get_text()))
+            except (TypeError, json.JSONDecodeError):
+                continue
+
+        def walk(value):
+            if isinstance(value, list):
+                for item in value:
+                    yield from walk(item)
+            elif isinstance(value, dict):
+                types = value.get("@type", [])
+                if isinstance(types, str):
+                    types = [types]
+                if "JobPosting" in types:
+                    yield value
+                for key in ("@graph", "itemListElement"):
+                    if key in value:
+                        yield from walk(value[key])
+
+        posting = next((item for document in documents for item in walk(document)), None)
+        if not posting:
+            return {}
+
+        organization = posting.get("hiringOrganization") or {}
+        if isinstance(organization, list):
+            organization = organization[0] if organization else {}
+        locations = posting.get("jobLocation") or []
+        if isinstance(locations, dict):
+            locations = [locations]
+        parsed_locations = []
+        for place in locations:
+            if not isinstance(place, dict):
+                continue
+            address = place.get("address") or {}
+            if isinstance(address, str):
+                parsed_locations.append(address)
+            elif isinstance(address, dict):
+                value = ", ".join(str(address[key]) for key in (
+                    "addressLocality", "addressRegion", "addressCountry"
+                ) if address.get(key))
+                if value:
+                    parsed_locations.append(value)
+
+        salary = posting.get("baseSalary") or {}
+        salary_value = salary.get("value") or {} if isinstance(salary, dict) else {}
+        if not isinstance(salary_value, dict):
+            salary_value = {"value": salary_value}
+        skills = posting.get("skills") or posting.get("skillsRequired") or []
+        if isinstance(skills, str):
+            skills = [item.strip() for item in re.split(r"[,;]", skills) if item.strip()]
+        employment = posting.get("employmentType")
+        if isinstance(employment, list):
+            employment = employment[0] if employment else None
+        return {
+            "job_title": posting.get("title"),
+            "company": organization.get("name") if isinstance(organization, dict) else None,
+            "location": parsed_locations[0] if parsed_locations else None,
+            "publication_date": posting.get("datePosted"),
+            "application_deadline": posting.get("validThrough"),
+            "employment_type": employment,
+            "salary_min": salary_value.get("minValue", salary_value.get("value")),
+            "salary_max": salary_value.get("maxValue", salary_value.get("value")),
+            "salary_currency": salary.get("currency") if isinstance(salary, dict) else None,
+            "required_skills": skills if isinstance(skills, list) else [],
+        }
+
+    @staticmethod
     def parse_html(html_content: str) -> BeautifulSoup:
         return BeautifulSoup(html_content, "html.parser")
 
@@ -61,20 +133,32 @@ class PageExtractor:
                 }
 
         # Check for an active application form
-        form = soup.find("form")
-        has_file_input = bool(soup.find("input", {"type": "file"}))
-        has_submit_btn = False
-        for btn in soup.find_all(["button", "input"]):
-            val = (btn.get("value") or btn.get_text() or "").strip().lower()
-            if any(k in val for k in ["apply", "submit"]):
-                has_submit_btn = True
-                break
-
-        if has_file_input or (form and has_submit_btn):
-            return {
-                "status": "VERIFIED OPEN",
-                "reason": "Active direct application form with submission elements detected"
-            }
+        forms = soup.find_all("form")
+        for form in forms:
+            form_identity = " ".join((form.get("id", ""), " ".join(form.get("class", [])), form.get("action", ""))).lower()
+            applicant_fields = form.find_all(["input", "textarea", "select"])
+            field_names = " ".join(
+                f"{field.get('name', '')} {field.get('id', '')} {field.get('autocomplete', '')}"
+                for field in applicant_fields
+            ).lower()
+            has_resume_upload = bool(form.find("input", {"type": "file"}))
+            has_applicant_fields = any(term in field_names for term in (
+                "first_name", "firstname", "last_name", "lastname", "given-name",
+                "resume", "cv", "phone", "applicant"
+            ))
+            has_submit_btn = False
+            for btn in form.find_all(["button", "input"]):
+                val = (btn.get("value") or btn.get_text() or "").strip().lower()
+                if any(k in val for k in ("apply", "submit")):
+                    has_submit_btn = True
+                    break
+            if has_resume_upload or (
+                has_applicant_fields and (has_submit_btn or "application" in form_identity or "apply" in form_identity)
+            ):
+                return {
+                    "status": "VERIFIED OPEN",
+                    "reason": "Applicant form fields and submission controls detected",
+                }
 
         # Check for presence of prominent apply links
         apply_links = cls.extract_apply_links(soup, base_url="")
@@ -82,14 +166,6 @@ class PageExtractor:
             return {
                 "status": "APPLICATION PAGE AVAILABLE",
                 "reason": f"Found direct application trigger link: {apply_links[0]}"
-            }
-
-        # Check for general open application indicators
-        matches = [kw for kw in cls.OPEN_INDICATORS if kw in text]
-        if len(matches) >= 2:
-            return {
-                "status": "VERIFIED OPEN",
-                "reason": f"Job posting contains active application triggers: {', '.join(matches[:3])}"
             }
 
         return {

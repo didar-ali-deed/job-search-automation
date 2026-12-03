@@ -184,6 +184,25 @@ class DiscoveryEngine:
                     work_mode = extracted.get("work_mode") or JobParser.parse_work_mode(combined_text, location)
                     metadata_text = f"{job_name} {extracted.get('description', '')}"
                     salary_min, salary_max, salary_currency = JobParser.extract_salary(metadata_text)
+                    if extracted.get("salary_min") is not None or extracted.get("salary_max") is not None:
+                        try:
+                            salary_min = int(float(str(extracted.get("salary_min") or extracted.get("salary_max")).replace(",", "")))
+                            salary_max = int(float(str(extracted.get("salary_max") or extracted.get("salary_min")).replace(",", "")))
+                            salary_currency = extracted.get("salary_currency") or salary_currency
+                        except (TypeError, ValueError):
+                            logger.debug("Ignoring unparseable structured salary for %s", url)
+                    employment_type = extracted.get("employment_type")
+                    if isinstance(employment_type, list):
+                        employment_type = employment_type[0] if employment_type else None
+                    employment_type_key = str(employment_type or "").upper().replace("-", "_").replace(" ", "_")
+                    employment_type = {
+                        "FULL_TIME": "Full-time", "PART_TIME": "Part-time", "CONTRACTOR": "Contract",
+                        "CONTRACT": "Contract", "TEMPORARY": "Temporary", "INTERN": "Internship",
+                        "INTERN_SHIP": "Internship",
+                    }.get(employment_type_key) or JobParser.extract_employment_type(metadata_text)
+                    required_skills = extracted.get("required_skills") or JobParser.extract_required_skills(metadata_text)
+                    if isinstance(required_skills, str):
+                        required_skills = [skill.strip() for skill in required_skills.split(",") if skill.strip()]
 
                     # Step 3: Validate against mode requirements
                     if not self._passes_mode_filter(mode, work_mode, country, combined_text):
@@ -223,12 +242,12 @@ class DiscoveryEngine:
                         location=resolved_location[:250],
                         country=country[:100],
                         work_mode=work_mode,
-                        employment_type=JobParser.extract_employment_type(metadata_text),
+                        employment_type=employment_type,
                         experience_level=JobParser.extract_experience_level(metadata_text),
                         salary_min=salary_min,
                         salary_max=salary_max,
                         salary_currency=salary_currency,
-                        required_skills=json.dumps(JobParser.extract_required_skills(metadata_text)),
+                        required_skills=json.dumps(required_skills),
                         original_vacancy_url=url,
                         official_career_url=extracted.get("official_career_url", url),
                         direct_apply_url=direct_apply,
@@ -240,6 +259,8 @@ class DiscoveryEngine:
                         vacancy_status=status_label,
                         verification_notes=verification_res.get("verification_notes", ""),
                         visa_sponsorship=visa_status,
+                        publication_date=(str(extracted.get("publication_date"))[:10] if extracted.get("publication_date") else None),
+                        application_deadline=(str(extracted.get("application_deadline"))[:10] if extracted.get("application_deadline") else None),
                         search_task_id=task.id,
                         last_verified_at=datetime.utcnow()
                     )
