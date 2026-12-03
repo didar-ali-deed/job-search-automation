@@ -40,7 +40,12 @@ class JobResponse(BaseModel):
     location: str
     country: str
     work_mode: str
-    employment_type: Optional[str] = "Full-time"
+    employment_type: Optional[str] = None
+    experience_level: Optional[str] = None
+    salary_min: Optional[int] = None
+    salary_max: Optional[int] = None
+    salary_currency: Optional[str] = None
+    required_skills: Optional[str] = None
     original_vacancy_url: str
     official_career_url: Optional[str] = None
     direct_apply_url: Optional[str] = None

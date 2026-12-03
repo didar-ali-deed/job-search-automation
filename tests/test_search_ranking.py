@@ -5,6 +5,7 @@ from app.database import Base, create_database_engine, create_session_factory, g
 from app.main import app
 from app.models import Job, SearchTask
 from app.services.scoring import score_job
+from app.services.job_parser import JobParser
 
 
 def test_requested_title_matches_without_personal_profile_keyword():
@@ -27,6 +28,14 @@ def test_related_title_matches_but_company_name_does_not_make_a_job_relevant():
     )
     assert related["eligible"] is True
     assert unrelated["eligible"] is False
+
+
+def test_job_parser_extracts_search_filter_metadata():
+    text = "Mid-level Python Engineer, full-time. PKR 80,000 - 120,000. Python and SQL required."
+    assert JobParser.extract_experience_level(text) == "Mid"
+    assert JobParser.extract_employment_type(text) == "Full-time"
+    assert JobParser.extract_salary(text) == (80000, 120000, "PKR")
+    assert JobParser.extract_required_skills(text) == ["python", "sql"]
 
 
 def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
@@ -64,9 +73,12 @@ def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
             ),
             Job(
                 fingerprint="remote-a", job_title="A Analyst", company="Remote A",
-                location="Remote", country="Remote (Pakistan Eligible)",
+                location="Lahore, Pakistan", country="Remote (Pakistan Eligible)",
                 original_vacancy_url="https://example.test/a", search_task_id="remote-task",
                 relevance_score=60, vacancy_status="VERIFIED OPEN",
+                experience_level="Mid", employment_type="Full-time", salary_min=80000,
+                salary_max=120000, salary_currency="PKR", publication_date="2026-01-01",
+                required_skills='["python", "sql"]',
             ),
         ])
         db.commit()
@@ -83,6 +95,19 @@ def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
             "/api/jobs", params={"mode": "remote_pakistan", "sort_by": "title", "sort_order": "asc", "limit": 1, "offset": 1}
         )
         assert second_page.json()[0]["job_title"] == "Z Analyst"
+
+        combined = client.get("/api/jobs", params={
+            "mode": "remote_pakistan", "location": "Lahore", "city": "Lahore",
+            "experience_level": "Mid", "employment_type": "Full-time",
+            "minimum_salary": 80000, "maximum_salary": 120000, "salary_currency": "PKR",
+            "posted_after": "2025-12-01", "posted_before": "2026-01-31",
+            "required_skills": ["python", "sql"], "company": "Remote A", "active_only": "true",
+        })
+        assert combined.status_code == 200
+        assert [job["company"] for job in combined.json()] == ["Remote A"]
+
+        missing_currency = client.get("/api/jobs", params={"minimum_salary": 50000})
+        assert missing_currency.status_code == 422
     finally:
         db.close()
         app.dependency_overrides.pop(get_db, None)

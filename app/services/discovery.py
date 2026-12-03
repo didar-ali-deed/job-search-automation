@@ -182,6 +182,8 @@ class DiscoveryEngine:
                     combined_text = f"{job_name} {company} {cand.get('snippet', '')} {extracted.get('description', '')}"
                     country, resolved_location = JobParser.parse_country_and_city(combined_text, location, mode)
                     work_mode = extracted.get("work_mode") or JobParser.parse_work_mode(combined_text, location)
+                    metadata_text = f"{job_name} {extracted.get('description', '')}"
+                    salary_min, salary_max, salary_currency = JobParser.extract_salary(metadata_text)
 
                     # Step 3: Validate against mode requirements
                     if not self._passes_mode_filter(mode, work_mode, country, combined_text):
@@ -221,6 +223,12 @@ class DiscoveryEngine:
                         location=resolved_location[:250],
                         country=country[:100],
                         work_mode=work_mode,
+                        employment_type=JobParser.extract_employment_type(metadata_text),
+                        experience_level=JobParser.extract_experience_level(metadata_text),
+                        salary_min=salary_min,
+                        salary_max=salary_max,
+                        salary_currency=salary_currency,
+                        required_skills=json.dumps(JobParser.extract_required_skills(metadata_text)),
                         original_vacancy_url=url,
                         official_career_url=extracted.get("official_career_url", url),
                         direct_apply_url=direct_apply,

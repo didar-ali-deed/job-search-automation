@@ -45,6 +45,11 @@ def init_db():
             "tracking_status": "VARCHAR(20) NOT NULL DEFAULT 'new'",
             "application_notes": "TEXT",
             "last_shown_at": "DATETIME",
+            "experience_level": "VARCHAR(50)",
+            "salary_min": "INTEGER",
+            "salary_max": "INTEGER",
+            "salary_currency": "VARCHAR(10)",
+            "required_skills": "TEXT",
         }
         with engine.begin() as connection:
             for name, definition in additions.items():

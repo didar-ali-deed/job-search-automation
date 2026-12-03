@@ -36,7 +36,12 @@ class Job(Base):
     location = Column(String(255), nullable=False)
     country = Column(String(100), nullable=False)
     work_mode = Column(String(50), default="Onsite")  # Onsite, Hybrid, Remote
-    employment_type = Column(String(100), default="Full-time")
+    employment_type = Column(String(100), nullable=True)
+    experience_level = Column(String(50), nullable=True)
+    salary_min = Column(Integer, nullable=True)
+    salary_max = Column(Integer, nullable=True)
+    salary_currency = Column(String(10), nullable=True)
+    required_skills = Column(Text, nullable=True)
 
     # Links
     original_vacancy_url = Column(Text, nullable=False)

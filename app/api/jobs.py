@@ -1,6 +1,6 @@
 """Jobs API Router for retrieving, filtering, and re-verifying discovered vacancies."""
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import asc, desc
@@ -19,6 +19,18 @@ def get_jobs(
     status: Optional[str] = None,
     work_mode: Optional[str] = None,
     search: Optional[str] = None,
+    location: Optional[str] = None,
+    city: Optional[str] = None,
+    experience_level: Optional[str] = None,
+    employment_type: Optional[str] = None,
+    minimum_salary: Optional[int] = Query(default=None, ge=0),
+    maximum_salary: Optional[int] = Query(default=None, ge=0),
+    salary_currency: Optional[str] = Query(default=None, min_length=3, max_length=10),
+    posted_after: Optional[date] = None,
+    posted_before: Optional[date] = None,
+    required_skills: Optional[List[str]] = Query(default=None),
+    company: Optional[str] = None,
+    active_only: bool = False,
     sort_by: str = Query(default="relevance", pattern="^(relevance|date|title|company)$"),
     sort_order: str = Query(default="desc", pattern="^(asc|desc)$"),
     limit: int = Query(default=50, ge=1, le=200),
@@ -36,6 +48,8 @@ def get_jobs(
 
     if mode:
         query = query.filter(Job.search_task.has(SearchTask.mode == mode))
+    if active_only:
+        query = query.filter(Job.vacancy_status.in_(["VERIFIED OPEN", "APPLICATION PAGE AVAILABLE"]))
     if status:
         query = query.filter(Job.vacancy_status == status)
     if work_mode:
@@ -47,6 +61,35 @@ def get_jobs(
             (Job.company.ilike(search_fmt)) |
             (Job.location.ilike(search_fmt))
         )
+    if location:
+        query = query.filter(Job.location.ilike(f"%{location.strip()}%"))
+    if city:
+        query = query.filter(Job.location.ilike(f"%{city.strip()}%"))
+    if company:
+        query = query.filter(Job.company.ilike(f"%{company.strip()}%"))
+    if experience_level:
+        query = query.filter(Job.experience_level.ilike(experience_level.strip()))
+    if employment_type:
+        query = query.filter(Job.employment_type.ilike(f"%{employment_type.strip()}%"))
+    if minimum_salary is not None or maximum_salary is not None:
+        if not salary_currency:
+            raise HTTPException(status_code=422, detail="salary_currency is required when filtering by salary")
+        if minimum_salary is not None and maximum_salary is not None and minimum_salary > maximum_salary:
+            raise HTTPException(status_code=422, detail="minimum_salary cannot exceed maximum_salary")
+        query = query.filter(Job.salary_currency.ilike(salary_currency.strip()))
+        if minimum_salary is not None:
+            query = query.filter(Job.salary_max >= minimum_salary)
+        if maximum_salary is not None:
+            query = query.filter(Job.salary_min <= maximum_salary)
+    if posted_after:
+        query = query.filter(Job.publication_date >= posted_after.isoformat())
+    if posted_before:
+        query = query.filter(Job.publication_date <= posted_before.isoformat())
+    if required_skills:
+        for skill in required_skills:
+            clean_skill = skill.strip()
+            if clean_skill:
+                query = query.filter(Job.required_skills.ilike(f"%{clean_skill}%"))
     sort_column = {
         "relevance": Job.relevance_score,
         "date": Job.created_at,
