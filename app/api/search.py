@@ -1,6 +1,7 @@
 """Search API Router for triggering searches and monitoring status."""
 import uuid
 import logging
+import json
 from datetime import datetime
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
@@ -8,12 +9,40 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db, SessionLocal
 from app.config import SEARCH_MODE_DETAILS, VALID_SEARCH_MODES
-from app.schemas import SearchRequest, SearchOptionItem, SearchTaskResponse
+from app.schemas import (
+    QueryInterpretationRequest,
+    QueryInterpretationResponse,
+    SearchRequest,
+    SearchOptionItem,
+    SearchTaskResponse,
+)
 from app.models import SearchTask
 from app.services.discovery import DiscoveryEngine
+from app.services.query_interpreter import interpret_query
 
 router = APIRouter(prefix="/api/search", tags=["Search"])
 logger = logging.getLogger(__name__)
+
+
+def _task_response(task: SearchTask, job_titles: List[str] | None = None) -> SearchTaskResponse:
+    try:
+        filters = json.loads(task.filters_json or "{}")
+    except (TypeError, json.JSONDecodeError):
+        filters = {}
+    titles = job_titles if job_titles is not None else [t.strip() for t in task.job_titles.split(",") if t.strip()]
+    return SearchTaskResponse(
+        id=task.id,
+        job_titles=titles,
+        mode=task.mode,
+        status=task.status,
+        total_found=task.total_found,
+        verified_open_count=task.verified_open_count,
+        error_message=task.error_message,
+        interpreted_filters=filters,
+        ai_used=bool(task.ai_used),
+        created_at=task.created_at,
+        completed_at=task.completed_at,
+    )
 
 
 async def background_search_runner(task_id: str, job_titles: List[str], mode: str, max_results: int):
@@ -54,8 +83,14 @@ def get_search_options():
     ]
 
 
+@router.post("/interpret", response_model=QueryInterpretationResponse)
+async def interpret_search_query(req: QueryInterpretationRequest):
+    """Preview structured search intent using the configured local model or rule fallback."""
+    return await interpret_query(req.query)
+
+
 @router.post("", response_model=SearchTaskResponse)
-def start_search(
+async def start_search(
     req: SearchRequest,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db)
@@ -67,7 +102,9 @@ def start_search(
             detail=f"Invalid search mode '{req.mode}'. Choose from: {', '.join(VALID_SEARCH_MODES)}"
         )
 
-    clean_titles = [t.strip() for t in req.job_titles if t.strip()]
+    interpreted = await interpret_query(req.query) if req.query else {"job_titles": [], "filters": {}, "ai_used": False}
+    requested_titles = req.job_titles or interpreted["job_titles"]
+    clean_titles = [t.strip() for t in requested_titles if t.strip()]
     if not clean_titles:
         raise HTTPException(status_code=400, detail="At least one valid job title must be provided.")
 
@@ -78,7 +115,9 @@ def start_search(
         mode=req.mode,
         status="PENDING",
         total_found=0,
-        verified_open_count=0
+        verified_open_count=0,
+        filters_json=json.dumps(interpreted["filters"], sort_keys=True),
+        ai_used=interpreted["ai_used"],
     )
     try:
         db.add(task)
@@ -97,17 +136,7 @@ def start_search(
         max_results=req.max_results_per_title
     )
 
-    return SearchTaskResponse(
-        id=task.id,
-        job_titles=clean_titles,
-        mode=task.mode,
-        status=task.status,
-        total_found=task.total_found,
-        verified_open_count=task.verified_open_count,
-        error_message=task.error_message,
-        created_at=task.created_at,
-        completed_at=task.completed_at
-    )
+    return _task_response(task, clean_titles)
 
 
 @router.get("/{search_id}", response_model=SearchTaskResponse)
@@ -117,15 +146,4 @@ def get_search_task(search_id: str, db: Session = Depends(get_db)):
     if not task:
         raise HTTPException(status_code=404, detail="Search task not found")
 
-    titles = [t.strip() for t in task.job_titles.split(",") if t.strip()]
-    return SearchTaskResponse(
-        id=task.id,
-        job_titles=titles,
-        mode=task.mode,
-        status=task.status,
-        total_found=task.total_found,
-        verified_open_count=task.verified_open_count,
-        error_message=task.error_message,
-        created_at=task.created_at,
-        completed_at=task.completed_at
-    )
+    return _task_response(task)

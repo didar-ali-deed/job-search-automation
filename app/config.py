@@ -129,3 +129,9 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 DIGEST_TOP_N = int(os.getenv("DIGEST_TOP_N", "10"))
 if DIGEST_TOP_N < 1 or DIGEST_TOP_N > 100:
     raise ValueError("DIGEST_TOP_N must be between 1 and 100")
+
+
+# Optional local Ollama-compatible model. Blank URL keeps interpretation local and rule-based.
+LOCAL_LLM_URL = os.getenv("LOCAL_LLM_URL", "").strip()
+LOCAL_LLM_MODEL = os.getenv("LOCAL_LLM_MODEL", "llama3.2:3b").strip()
+LOCAL_LLM_TIMEOUT_SECONDS = float(os.getenv("LOCAL_LLM_TIMEOUT_SECONDS", "8"))

@@ -1,11 +1,13 @@
 """Pydantic schemas for request/response validation."""
+import json
 from typing import List, Optional, Dict, Any
 from datetime import date, datetime
-from pydantic import BaseModel, Field, HttpUrl, ConfigDict, field_validator
+from pydantic import BaseModel, Field, HttpUrl, ConfigDict, field_validator, computed_field
 
 
 class SearchRequest(BaseModel):
-    job_titles: List[str] = Field(..., min_length=1, description="List of dynamic job titles to search")
+    job_titles: List[str] = Field(default_factory=list, description="List of dynamic job titles to search")
+    query: Optional[str] = Field(default=None, max_length=500, description="Natural-language search request")
     mode: str = Field(default="pakistan_all", description="Search mode: pakistan_all, remote_pakistan, overseas, pakistan_onsite")
     max_results_per_title: int = Field(default=20, ge=1, le=100)
 
@@ -27,8 +29,20 @@ class SearchTaskResponse(BaseModel):
     total_found: int
     verified_open_count: int
     error_message: Optional[str] = None
+    interpreted_filters: Dict[str, Any] = Field(default_factory=dict)
+    ai_used: bool = False
     created_at: datetime
     completed_at: Optional[datetime] = None
+
+
+class QueryInterpretationResponse(BaseModel):
+    job_titles: List[str]
+    filters: Dict[str, Any]
+    ai_used: bool
+
+
+class QueryInterpretationRequest(BaseModel):
+    query: str = Field(..., min_length=3, max_length=500)
 
 
 class JobResponse(BaseModel):
@@ -65,6 +79,25 @@ class JobResponse(BaseModel):
     closing_soon: bool = False
     is_bookmarked: bool = False
     created_at: datetime
+
+    @computed_field
+    @property
+    def match_reasons(self) -> List[str]:
+        """Explain which deterministic signals contributed to the stored score."""
+        try:
+            breakdown = json.loads(self.score_breakdown or "{}")
+        except (TypeError, json.JSONDecodeError):
+            breakdown = {}
+        reasons = []
+        if breakdown.get("target_title_match"):
+            reasons.append("Matches the requested job title or a related title")
+        if breakdown.get("role_matches"):
+            reasons.append("Role keywords: " + ", ".join(breakdown["role_matches"]))
+        if breakdown.get("location_points"):
+            reasons.append("Matches a configured target location")
+        if breakdown.get("junior_points"):
+            reasons.append("Posting indicates junior or entry-level scope")
+        return reasons
 
 
 class JobTrackingUpdate(BaseModel):

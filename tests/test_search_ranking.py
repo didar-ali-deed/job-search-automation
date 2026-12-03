@@ -76,6 +76,7 @@ def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
                 location="Lahore, Pakistan", country="Remote (Pakistan Eligible)",
                 original_vacancy_url="https://example.test/a", search_task_id="remote-task",
                 relevance_score=60, vacancy_status="VERIFIED OPEN",
+                score_breakdown='{"target_title_match": true, "role_matches": ["data analyst"]}',
                 experience_level="Mid", employment_type="Full-time", salary_min=80000,
                 salary_max=120000, salary_currency="PKR", publication_date="2026-01-01",
                 required_skills='["python", "sql"]',
@@ -90,6 +91,9 @@ def test_jobs_endpoint_applies_mode_sorting_and_pagination(tmp_path):
         assert response.status_code == 200
         assert len(response.json()) == 1
         assert response.json()[0]["job_title"] == "A Analyst"
+        assert response.json()[0]["match_reasons"] == [
+            "Matches the requested job title or a related title", "Role keywords: data analyst"
+        ]
 
         second_page = client.get(
             "/api/jobs", params={"mode": "remote_pakistan", "sort_by": "title", "sort_order": "asc", "limit": 1, "offset": 1}

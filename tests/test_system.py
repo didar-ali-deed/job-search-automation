@@ -228,6 +228,13 @@ def test_fastapi_endpoints(monkeypatch):
     assert task_data["status"] == "PENDING"
     task_id = task_data["id"]
 
+    natural_search = client.post("/api/search", json={"query": "Find junior remote Python Developer in Lahore"})
+    assert natural_search.status_code == 200
+    natural_data = natural_search.json()
+    assert natural_data["job_titles"] == ["Python Developer"]
+    assert natural_data["interpreted_filters"]["work_mode"] == "Remote"
+    assert natural_data["ai_used"] is False
+
     # 4. Search status endpoint
     res_task = client.get(f"/api/search/{task_id}")
     assert res_task.status_code == 200
