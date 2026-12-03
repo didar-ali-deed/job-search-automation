@@ -7,6 +7,7 @@ import logging
 import uuid
 from datetime import datetime
 from typing import List, Dict, Any, Optional
+from urllib.parse import urlparse
 from sqlalchemy.orm import Session
 
 from app.config import (
@@ -22,7 +23,7 @@ from app.browser.search_engines import SearchEngineManager
 from app.services.verification import VerificationService
 from app.services.deduplication import DeduplicationService
 from app.services.job_parser import JobParser
-from app.services.scoring import score_job
+from app.services.scoring import RELATED_TITLES, score_job
 from app.models import Job, SearchTask, VerificationLog
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,8 @@ class DiscoveryEngine:
     def generate_search_queries(self, title: str, mode: str) -> List[str]:
         """Synthesizes high-yield, targeted search queries based on job title and mode."""
         clean_title = title.strip()
+        related_titles = RELATED_TITLES.get(clean_title.lower(), ())
+        search_titles = [clean_title, *related_titles[:2]]
         queries = []
 
         if mode == MODE_PAKISTAN_ALL:
@@ -92,7 +95,16 @@ class DiscoveryEngine:
         else:
             queries.append(f'"{clean_title}" careers apply')
 
-        return queries
+        # Add mode-specific variants after exact-title searches.
+        core_queries = list(queries)
+        related_queries = []
+        for related_title in search_titles[1:]:
+            related_queries.extend(
+                query.replace(f'"{clean_title}"', f'"{related_title}"')
+                for query in core_queries[:2]
+            )
+
+        return [*core_queries[:4], *related_queries, *core_queries[4:]]
 
     async def execute_search(
         self,
@@ -126,18 +138,28 @@ class DiscoveryEngine:
                 candidates: List[Dict[str, str]] = []
 
                 # Execute queries across search engines with fallback
-                for q in queries[:4]:  # Execute top 4 targeted queries per title
+                for q in queries[:8]:
                     try:
                         results = await self.search_mgr.search(q, max_results=10, source=source)
                         for r in results:
                             # Prioritize direct career pages and ATS URLs
                             if self._is_promising_career_url(r["url"]):
-                                candidates.append(r)
+                                candidates.append({**r, "_query": q})
                     except Exception as e:
                         logger.warning(f"Error querying '{q}': {e}")
 
                 # Process candidates
-                for cand in candidates[:max_results_per_title]:
+                unique_candidates = {}
+                for candidate in candidates:
+                    canonical_url = DeduplicationService.normalize_url(candidate["url"])
+                    if canonical_url and canonical_url not in unique_candidates:
+                        unique_candidates[canonical_url] = candidate
+                ranked_candidates = sorted(
+                    unique_candidates.values(),
+                    key=lambda candidate: self._candidate_rank(candidate, title),
+                    reverse=True,
+                )
+                for cand in ranked_candidates[:max_results_per_title]:
                     url = cand["url"]
                     # Step 1: Verify vacancy
                     verification_res = await self.verification_svc.verify_url(url)
@@ -169,7 +191,10 @@ class DiscoveryEngine:
                     visa_status = JobParser.detect_visa_sponsorship(combined_text)
                     if mode == MODE_OVERSEAS and visa_status in {"Not mentioned", "Not offered"}:
                         continue
-                    relevance = score_job(job_name, company, resolved_location, extracted.get("description", ""))
+                    relevance = score_job(
+                        job_name, company, resolved_location,
+                        extracted.get("description", ""), target_title=title,
+                    )
                     if not relevance["eligible"]:
                         continue
 
@@ -260,16 +285,32 @@ class DiscoveryEngine:
 
     def _is_promising_career_url(self, url: str) -> bool:
         """Prioritizes direct ATS and company career subdomains, avoids spam/ad sites."""
-        u_lower = url.lower()
-        # Direct ATS domains
-        if any(ats in u_lower for ats in SUPPORTED_ATS_DOMAINS):
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        path = parsed.path.lower()
+        # Match ATS host boundaries; a URL path or query must not impersonate an ATS.
+        if any(host == ats or host.endswith(f".{ats}") for ats in SUPPORTED_ATS_DOMAINS):
             return True
         # Career subdomains / paths
-        if any(k in u_lower for k in ["/career", "/job", "/vacancy", "/apply", "careers."]):
+        if any(k in path for k in ("/career", "/job", "/vacancy", "/apply")) or host.startswith("careers."):
             # Avoid typical social media search noise
-            if not any(bad in u_lower for bad in ["facebook.com", "instagram.com", "tiktok.com", "pinterest.com"]):
+            if not any(host == bad or host.endswith(f".{bad}") for bad in (
+                "facebook.com", "instagram.com", "tiktok.com", "pinterest.com"
+            )):
                 return True
         return False
+
+    @staticmethod
+    def _candidate_rank(candidate: Dict[str, str], target_title: str) -> int:
+        """Rank search hits by title evidence before spending requests on verification."""
+        result_title = candidate.get("title", "").lower()
+        snippet = candidate.get("snippet", "").lower()
+        target_words = [word for word in target_title.lower().split() if len(word) > 1]
+        title_hits = sum(word in result_title for word in target_words)
+        snippet_hits = sum(word in snippet for word in target_words)
+        exact_phrase = 20 if target_title.lower() in result_title else 0
+        ats_boost = 5 if any(host in candidate.get("url", "").lower() for host in SUPPORTED_ATS_DOMAINS) else 0
+        return exact_phrase + title_hits * 4 + snippet_hits + ats_boost
 
     def _passes_mode_filter(self, mode: str, work_mode: str, country: str, text: str) -> bool:
         """Enforces strict mode rules:

@@ -3,10 +3,10 @@ from typing import List, Optional
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import asc, desc
 
 from app.database import get_db
-from app.models import Job, VerificationLog
+from app.models import Job, SearchTask, VerificationLog
 from app.schemas import JobResponse, JobTrackingUpdate, VerifyJobResponse
 from app.services.verification import VerificationService
 
@@ -19,6 +19,8 @@ def get_jobs(
     status: Optional[str] = None,
     work_mode: Optional[str] = None,
     search: Optional[str] = None,
+    sort_by: str = Query(default="relevance", pattern="^(relevance|date|title|company)$"),
+    sort_order: str = Query(default="desc", pattern="^(asc|desc)$"),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     unseen_only: bool = False,
@@ -32,6 +34,8 @@ def get_jobs(
     if unseen_only:
         query = query.filter(Job.last_shown_at.is_(None))
 
+    if mode:
+        query = query.filter(Job.search_task.has(SearchTask.mode == mode))
     if status:
         query = query.filter(Job.vacancy_status == status)
     if work_mode:
@@ -43,13 +47,18 @@ def get_jobs(
             (Job.company.ilike(search_fmt)) |
             (Job.location.ilike(search_fmt))
         )
-
-    # Sort priorities: Verified open first, then newest
+    sort_column = {
+        "relevance": Job.relevance_score,
+        "date": Job.created_at,
+        "title": Job.job_title,
+        "company": Job.company,
+    }[sort_by]
+    sort_expression = desc(sort_column) if sort_order == "desc" else asc(sort_column)
     jobs = query.order_by(
-        # Prioritize VERIFIED OPEN
         (Job.vacancy_status == "VERIFIED OPEN").desc(),
         (Job.vacancy_status == "APPLICATION PAGE AVAILABLE").desc(),
-        desc(Job.created_at)
+        sort_expression,
+        Job.id.asc(),
     ).offset(offset).limit(limit).all()
 
     return jobs
